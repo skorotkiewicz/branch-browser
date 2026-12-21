@@ -12,7 +12,7 @@ const workspaces = [
   { id: 'scratch', name: 'Scratch', color: 'rose', activeId: null },
 ];
 let workspaceId = 'research';
-let browser, viewport, browsing, topView;
+let browser, viewport, browsing, selectedFrame;
 let serial = 0;
 
 if (smoke) app.setPath('userData', require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'branch-test-')));
@@ -56,7 +56,6 @@ function closeTab(tab) {
   viewport.removeChildView(tab.view);
   tab.view.webContents.close();
   tab.view = null;
-  if (topView === tab.id) topView = null;
   const ws = workspace(tab.workspaceId);
   if (ws.activeId === tab.id) {
     const parent = tabs.get(tab.openerId);
@@ -107,7 +106,7 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
   tab.view.setVisible(false);
   tab.view.setBackgroundColor('#ffffff');
   tab.view.setBorderRadius(9);
-  viewport.addChildView(tab.view);
+  viewport.addChildView(tab.view, 0);
   if (activate || !workspace(space).activeId) workspace(space).activeId = tab.id;
   const wc = tab.view.webContents;
   wc.on('before-mouse-event', (_event, input) => { if (input.type === 'mouseDown') select(tab); });
@@ -203,6 +202,17 @@ function intRect(rect) {
   return result.width > 0 && result.height > 0 ? result : null;
 }
 
+// The frame has its own pointer capture but the canvas owns the camera and gestures.
+ipcMain.on('branch:frame-input', (event, input) => {
+  if (event.sender !== selectedFrame?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+  if (input.type === 'zoom') {
+    const bounds = selectedFrame.getBounds();
+    input.x += bounds.x;
+    input.y += bounds.y;
+  }
+  browser.webContents.send('branch:frame-input', input);
+});
+
 ipcMain.on('branch:layout', (event, layout) => {
   if (!isShell(event) || !layout || layout.workspaceId !== workspaceId || !Array.isArray(layout.views)) return;
   const rect = intRect(layout.viewport);
@@ -220,10 +230,19 @@ ipcMain.on('branch:layout', (event, layout) => {
     tab.view.setVisible(true);
   }
   for (const tab of tabs.values()) if (tab.view && !visible.has(tab.id)) tab.view.setVisible(false);
-  const active = workspace().activeId;
-  if (topView !== active && visible.has(active)) {
-    viewport.addChildView(tabs.get(active).view);
-    topView = active;
+  // Shell CSS cannot stack a header above native pages. Keep one opaque card
+  // frame above the other pages, with the selected live page directly on top.
+  const active = tabs.get(workspace().activeId);
+  const bounds = active && layout.selected?.id === active.id && intRect(layout.selected.bounds);
+  if (bounds) {
+    selectedFrame.setBounds(bounds);
+    const { id, title, favicon, openerUrl, loading, error } = active;
+    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, rose: workspace().color === 'rose' });
+  }
+  selectedFrame.setVisible(!!bounds);
+  if (active && viewport.children.at(-1) !== active.view) {
+    viewport.addChildView(selectedFrame);
+    viewport.addChildView(active.view);
   }
 });
 
@@ -242,15 +261,26 @@ async function start() {
   viewport.setBackgroundColor('#00000000');
   viewport.setBorderRadius(1);
   browser.contentView.addChildView(viewport);
+  selectedFrame = new WebContentsView({ webPreferences: {
+    preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+  } });
+  selectedFrame.setVisible(false);
+  selectedFrame.setBorderRadius(9);
+  viewport.addChildView(selectedFrame);
+  selectedFrame.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  selectedFrame.webContents.on('will-navigate', (event) => event.preventDefault());
+  registerShortcuts(selectedFrame.webContents);
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.webContents.on('will-navigate', (event) => event.preventDefault());
   registerShortcuts(browser.webContents);
   browser.on('closed', () => {
+    if (!selectedFrame.webContents.isDestroyed()) selectedFrame.webContents.close();
     for (const tab of tabs.values()) if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
   });
+  await selectedFrame.webContents.loadFile(path.join(__dirname, 'src', 'frame.html'));
   await browser.loadFile(shellFile);
   browser.show();
-  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport });
+  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport, selectedFrame });
 }
 
 app.whenReady().then(start).then(() => { if (smoke) app.quit(); }).catch((error) => { console.error(error); app.exit(1); });

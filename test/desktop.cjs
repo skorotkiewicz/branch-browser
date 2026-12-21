@@ -10,7 +10,7 @@ async function waitFor(check, description) {
   throw new Error(`Timed out: ${description}`);
 }
 
-module.exports = async ({ browser, tabs, snapshot }) => {
+module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) => {
   const shell = (script) => browser.webContents.executeJavaScript(script);
   browser.webContents.on('console-message', (_event, entry) => {
     if (entry.level === 'error') console.error('Shell:', entry.message);
@@ -41,18 +41,35 @@ module.exports = async ({ browser, tabs, snapshot }) => {
     await source.view.webContents.executeJavaScript('window.scrollTo(0, 420)');
     assert.equal(await scrollY(source), 420);
     assert.equal(await scrollY(child), 0);
-    // Use real pointer events dispatched to the canvas renderer.
-    const handle = await shell(`(() => { const r = document.querySelector('[data-drag="${child.id}"]').getBoundingClientRect(); return { x: Math.round(r.x + 45), y: Math.round(r.y + 10) }; })()`);
+    const frame = selectedFrame.webContents;
+    async function checkTop(tab) {
+      await waitFor(() => selectedFrame.getVisible() && viewport.children.at(-2) === selectedFrame &&
+        viewport.children.at(-1) === tab.view, `${tab.title} frame and live page are on top`);
+      await waitFor(() => frame.executeJavaScript('document.querySelector(".card-title")?.textContent').then((title) => title === tab.title), 'selected title is visible');
+      const page = tab.view.getBounds(), card = selectedFrame.getBounds();
+      assert.equal(card.x + 1, page.x);
+      assert.equal(card.y + 29, page.y);
+      assert.equal(card.width, page.width + 2);
+      assert.equal(card.height, page.height + 46);
+    }
+    await checkTop(child);
+    // Drag the selected title over the source page, as opposed to dragging the shell behind it.
+    const handle = { x: 45, y: 10 };
     const before = child.view.getBounds();
     const beforeEdge = await shell('document.querySelector(".edge").getAttribute("d")');
-    browser.webContents.sendInputEvent({ type: 'mouseMove', ...handle });
-    browser.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...handle });
+    frame.sendInputEvent({ type: 'mouseMove', ...handle });
+    frame.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...handle });
     await delay(70);
-    const moved = { x: handle.x - 100, y: handle.y + 12 };
-    browser.webContents.sendInputEvent({ type: 'mouseMove', modifiers: ['leftButtonDown'], ...moved });
+    const moved = { x: handle.x - 200, y: handle.y + 160 };
+    frame.sendInputEvent({ type: 'mouseMove', modifiers: ['leftButtonDown'], ...moved });
     await delay(70);
-    browser.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...moved });
-    await waitFor(() => child.view.getBounds().x === before.x - 100, 'dragging moves the native child view');
+    frame.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...moved });
+    await waitFor(() => child.view.getBounds().x === before.x - 200 && child.y === before.y - 29 + 160, 'dragging moves the native child view');
+    await checkTop(child);
+    const overlap = selectedFrame.getBounds(), background = source.view.getBounds();
+    assert.ok(overlap.x < background.x + background.width && overlap.y > background.y && overlap.y < background.y + background.height);
+    await shell(`window.branch.action({ type: 'select', id: '${source.id}' })`);
+    await checkTop(source);
     assert.notEqual(await shell('document.querySelector(".edge").getAttribute("d")'), beforeEdge);
     assert.equal(child.openerId, source.id);
     await shell('document.querySelector("#zoom-out").click()');
@@ -78,17 +95,18 @@ module.exports = async ({ browser, tabs, snapshot }) => {
     assert.equal(child.openerId, source.id);
     assert.notEqual(await shell('document.querySelector(".edge").getAttribute("d")'), edgeBeforeResize);
     await shell(`window.branch.action({ type: 'select', id: '${child.id}' })`);
+    await checkTop(child);
     await shell('document.querySelector("#focus-tab").click()');
-    await waitFor(() => !source.view.getVisible() && child.view.getVisible(), 'focus uses the same live tab');
+    await waitFor(() => !source.view.getVisible() && !selectedFrame.getVisible() && child.view.getVisible(), 'focus uses the same live tab');
     await shell('document.querySelector("#focus-tab").click()');
     await waitFor(() => source.view.getVisible(), 'returning from focus restores both live views');
     await shell('document.querySelector(".space.rose").click()');
-    await waitFor(() => snapshot().workspaceId === 'scratch' && !child.view.getVisible(), 'switching workspace hides other tabs');
+    await waitFor(() => snapshot().workspaceId === 'scratch' && !selectedFrame.getVisible() && !child.view.getVisible(), 'switching workspace hides other tabs');
     await shell('document.querySelector(".space.mint").click()');
     await waitFor(() => child.view.getVisible(), 'switching back restores the tab');
     await shell(`document.querySelector('[data-drag="${source.id}"] button').click()`);
     await waitFor(() => shell('document.querySelectorAll(".edge.ghost").length === 1 && document.querySelectorAll(".tab-icon").length === 1'), 'closing the opener preserves its ghost edge');
-    console.log('Desktop smoke test passed: empty startup, live tabs, branching, scroll, drag, resize, zoom, focus, workspaces, and opener markers.');
+    console.log('Desktop smoke test passed: empty startup, live tabs, overlapping selection, branching, scroll, drag, resize, zoom, focus, workspaces, and opener markers.');
   } finally {
     server.closeAllConnections();
     server.close();

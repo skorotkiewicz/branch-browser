@@ -1,3 +1,4 @@
+import { make, button, iconFor, createCard, renderCard, bindCanvasInput } from './card.js';
 import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -17,30 +18,6 @@ function camera() {
 }
 function changeCamera(next) { cameras.set(state.workspaceId, next); schedule(); }
 const action = (type, id, fields) => api.action({ type, id, ...fields });
-function make(tag, className, text) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-}
-function button(className, title, text) {
-  const el = make('button', className, text);
-  el.type = 'button'; el.title = title; el.setAttribute('aria-label', title);
-  return el;
-}
-function iconFor(tab) {
-  const icon = make('span', 'favicon', tab.title?.[0]?.toUpperCase() || '•');
-  icon.setAttribute('aria-hidden', 'true');
-  const url = tab.favicon;
-  if (url) {
-    const image = make('img');
-    image.alt = '';
-    image.referrerPolicy = 'no-referrer';
-    image.addEventListener('load', () => icon.replaceChildren(image));
-    image.src = url;
-  }
-  return icon;
-}
 function locate(tab, always = true) {
   if (!tab || focusMode) return;
   const c = camera(), box = screenBox(tab, c);
@@ -109,30 +86,8 @@ function syncWorkspaces() {
 function cardNode(tab) {
   let node = nodes.get(tab.id);
   if (node) return node;
-  const root = make('article', 'card'); root.dataset.id = tab.id;
-  const header = make('div', 'card-header'); header.dataset.drag = tab.id;
-  const badge = make('span'), title = make('span', 'card-title'), close = button('', 'Close tab', '×');
-  close.onclick = () => void action('close', tab.id);
-  header.append(badge, title, close);
-  const body = make('div', 'card-body');
-  const grip = button('resize-grip', 'Resize tab (drag or use arrow keys)');
-  grip.dataset.resize = tab.id;
-  grip.addEventListener('keydown', (event) => {
-    const offsets = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] };
-    const offset = offsets[event.key];
-    if (!offset) return;
-    event.preventDefault();
-    const current = currentTabs().find((item) => item.id === tab.id && !item.closed);
-    if (!current) return;
-    const size = resizeTab(current, ...offset, 1);
-    Object.assign(current, size);
-    void action('select', current.id);
-    void action('resize', current.id, size);
-    schedule();
-  });
-  root.append(header, body, grip);
-  cards.append(root);
-  node = { root, badge, title, body, close, grip };
+  node = createCard(tab.id, handleInput);
+  cards.append(node.root);
   nodes.set(tab.id, node);
   return node;
 }
@@ -156,17 +111,10 @@ function paint() {
     node.root.style.display = focusMode ? 'none' : '';
     if (focusMode) continue;
     node.root.classList.toggle('selected', active?.id === tab.id);
-    node.root.classList.toggle('closed', tab.closed);
+    renderCard(node, tab);
     node.root.style.transform = `translate(${Math.round(box.x)}px, ${Math.round(box.y)}px)`;
     node.root.style.width = `${Math.round(box.width)}px`;
     node.root.style.height = `${Math.round(box.height)}px`;
-    node.title.textContent = tab.title;
-    node.title.title = tab.openerUrl ? `${tab.title}\nOpened from ${tab.openerUrl}` : tab.title;
-    node.close.hidden = node.grip.hidden = tab.closed;
-    const message = tab.closed ? 'Closed source tab' : tab.error || (tab.loading ? 'Loading page…' : '');
-    if (node.body.textContent !== message) node.body.textContent = message;
-    const version = `${tab.title}|${tab.favicon}`;
-    if (node.badge.dataset.version !== version) { node.badge.replaceChildren(iconFor(tab)); node.badge.dataset.version = version; }
     if (parent) {
       const p = document.createElementNS(svg, 'path');
       p.setAttribute('class', `edge${tab.closed || tabs.find((t) => t.id === tab.openerId)?.closed ? ' ghost' : ''}`);
@@ -182,7 +130,8 @@ function paint() {
   $('empty').hidden = tabs.some((tab) => !tab.closed);
   $('zoom-level').textContent = `${Math.round(c.zoom * 100)}%`;
   for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) $(id).disabled = focusMode;
-  api.layout({ workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views });
+  const selected = !focusMode && active ? { id: active.id, bounds: boxes.get(active.id) } : null;
+  api.layout({ selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views });
 }
 function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
 function setState(next) {
@@ -199,23 +148,32 @@ function setState(next) {
   syncWorkspaces(); syncRail(currentTabs(), active); updateToolbar(); schedule();
 }
 
-board.addEventListener('pointerdown', (event) => {
-  const grip = event.target.closest('[data-resize]');
-  if (event.button !== 0 || (event.target.closest('button') && !grip) || focusMode || gesture) return;
-  const id = grip?.dataset.resize ?? event.target.closest('[data-drag]')?.dataset.drag;
+function handleInput(input) {
+  const { type, id } = input;
+  if (type === 'move') return moveGesture(input.dx, input.dy);
+  if (type === 'finish') return finish();
+  if (focusMode || gesture) return;
+  if (type === 'zoom') return zoom(Math.exp(-input.delta * .002), input.x, input.y);
+  if (type === 'close') return void action('close', id);
   const tab = currentTabs().find((t) => t.id === id && !t.closed);
+  if (type === 'nudge' && tab) {
+    const size = resizeTab(tab, ...input.offset, 1);
+    Object.assign(tab, size);
+    void action('select', id);
+    void action('resize', id, size);
+    schedule();
+    return;
+  }
+  if (type !== 'start') return;
   const c = camera();
-  const kind = tab ? grip ? 'resize' : 'card' : 'pan';
-  gesture = { kind, id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+  const kind = tab ? input.resize ? 'resize' : 'card' : 'pan';
+  gesture = { kind, id,
     fromX: tab?.x ?? c.x, fromY: tab?.y ?? c.y, x: tab?.x ?? c.x, y: tab?.y ?? c.y, zoom: c.zoom };
   if (kind === 'resize') gesture.size = gesture.initialSize = { width: tab.width, height: tab.height };
-  board.setPointerCapture(event.pointerId);
-  board.classList.add(kind === 'resize' ? 'resizing' : 'dragging');
   if (tab) choose(tab);
-});
-board.addEventListener('pointermove', (event) => {
-  if (!gesture || event.pointerId !== gesture.pointer) return;
-  const dx = event.clientX - gesture.startX, dy = event.clientY - gesture.startY;
+}
+function moveGesture(dx, dy) {
+  if (!gesture) return;
   if (gesture.kind === 'resize') {
     gesture.size = resizeTab(gesture.initialSize, dx, dy, gesture.zoom);
     schedule();
@@ -226,12 +184,11 @@ board.addEventListener('pointermove', (event) => {
   gesture.y = gesture.fromY + dy / unit;
   if (gesture.kind === 'pan') changeCamera({ ...camera(), x: gesture.x, y: gesture.y });
   else schedule();
-});
-function finish(event) {
-  if (!gesture || event.pointerId !== gesture.pointer) return;
+}
+function finish() {
+  if (!gesture) return;
   const previous = gesture;
   gesture = null;
-  board.classList.remove('dragging', 'resizing');
   if (previous.kind !== 'pan') {
     const tab = state.tabs.find((t) => t.id === previous.id && !t.closed);
     const resize = previous.kind === 'resize';
@@ -241,18 +198,13 @@ function finish(event) {
   }
   schedule();
 }
-for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) board.addEventListener(name, finish);
 function zoom(multiplier, x = board.clientWidth / 2, y = board.clientHeight / 2) {
   if (focusMode || gesture) return;
   const c = camera();
   changeCamera(zoomAt(c, multiplier === 0 ? 1 : clamp(c.zoom * multiplier, .45, 1.65), x, y));
 }
-board.addEventListener('wheel', (event) => {
-  if (focusMode) return;
-  event.preventDefault();
-  const r = board.getBoundingClientRect();
-  zoom(Math.exp(-event.deltaY * .002), event.clientX - r.x, event.clientY - r.y);
-}, { passive: false });
+bindCanvasInput(board, handleInput);
+api.onFrameInput(handleInput);
 $('zoom-in').onclick = () => zoom(1.15);
 $('zoom-out').onclick = () => zoom(1 / 1.15);
 $('zoom-level').onclick = () => zoom(0);

@@ -55,6 +55,11 @@ main { min-height: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr);
 .edge.ghost { opacity: .6; stroke-dasharray: 5 4; }
 .card { position: absolute; display: flex; flex-direction: column; min-width: 0; }
 .card.selected { z-index: 1; }
+#frame { display: block; touch-action: none; background: #dff1e8; }
+#frame.rose { background: #f4e6eb; }
+#frame .card { inset: 0; }
+#frame.dragging .card-header { cursor: grabbing; }
+#frame.resizing { cursor: nwse-resize; }
 .card-header { display: flex; gap: 7px; align-items: center; min-height: 28px; padding: 0 2px 3px; pointer-events: auto; cursor: grab; }
 .card-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 650; }
 .card-header button { border-radius: 5px; width: 24px; height: 23px; padding: 0; }
