@@ -1,6 +1,7 @@
 const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, session } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { resizeTab } = require('./src/geometry.mjs');
 
 const smoke = process.argv.includes('--smoke-test');
 const shellFile = path.join(__dirname, 'src', 'index.html');
@@ -181,6 +182,12 @@ ipcMain.handle('branch:action', (event, action) => {
     case 'reload': if (live) { navigate(tab, tab.url); if (!tab.error) publish(); } break;
     case 'move':
       if (live && [action.x, action.y].every((n) => Number.isFinite(n) && Math.abs(n) < 1e6)) { tab.x = action.x; tab.y = action.y; publish(); }
+      break;
+    case 'resize':
+      if (live && [action.width, action.height].every(Number.isFinite)) {
+        Object.assign(tab, resizeTab(action, 0, 0, 1));
+        publish();
+      }
       break;
     case 'workspace':
       if (workspace(action.id)) { workspaceId = action.id; publish(); }

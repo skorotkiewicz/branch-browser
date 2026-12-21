@@ -57,6 +57,27 @@ module.exports = async ({ browser, tabs, snapshot }) => {
     assert.equal(child.openerId, source.id);
     await shell('document.querySelector("#zoom-out").click()');
     await waitFor(() => child.view.getBounds().width < before.width, 'zoom scales the native view');
+    const grip = await shell(`(() => { const r = document.querySelector('[data-resize="${source.id}"]').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+    const beforeResize = source.view.getBounds();
+    const size = { width: source.width, height: source.height };
+    const edgeBeforeResize = await shell('document.querySelector(".edge").getAttribute("d")');
+    const originalContents = source.view.webContents;
+    const scrollBeforeResize = await scrollY(source);
+    browser.webContents.sendInputEvent({ type: 'mouseMove', ...grip });
+    browser.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...grip });
+    await delay(70);
+    const expanded = { x: grip.x + 60, y: grip.y + 48 };
+    browser.webContents.sendInputEvent({ type: 'mouseMove', modifiers: ['leftButtonDown'], ...expanded });
+    await waitFor(() => source.view.getBounds().width >= beforeResize.width + 58, 'the native viewport resizes during the drag');
+    browser.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...expanded });
+    await waitFor(() => source.width === size.width + Math.round(60 * 1.15) && source.height === size.height + Math.round(48 * 1.15), 'the zoom-adjusted size is saved on release');
+    assert.equal(source.view.getBounds().x, beforeResize.x);
+    assert.equal(source.view.getBounds().y, beforeResize.y);
+    assert.equal(source.view.webContents, originalContents);
+    assert.ok(Math.abs((await scrollY(source)) - scrollBeforeResize) <= 1, 'resize retains the scroll position within one CSS pixel');
+    assert.equal(child.openerId, source.id);
+    assert.notEqual(await shell('document.querySelector(".edge").getAttribute("d")'), edgeBeforeResize);
+    await shell(`window.branch.action({ type: 'select', id: '${child.id}' })`);
     await shell('document.querySelector("#focus-tab").click()');
     await waitFor(() => !source.view.getVisible() && child.view.getVisible(), 'focus uses the same live tab');
     await shell('document.querySelector("#focus-tab").click()');
@@ -67,7 +88,7 @@ module.exports = async ({ browser, tabs, snapshot }) => {
     await waitFor(() => child.view.getVisible(), 'switching back restores the tab');
     await shell(`document.querySelector('[data-drag="${source.id}"] button').click()`);
     await waitFor(() => shell('document.querySelectorAll(".edge.ghost").length === 1 && document.querySelectorAll(".tab-icon").length === 1'), 'closing the opener preserves its ghost edge');
-    console.log('Desktop smoke test passed: empty startup, live tabs, branching, scroll, drag, zoom, focus, workspaces, and opener markers.');
+    console.log('Desktop smoke test passed: empty startup, live tabs, branching, scroll, drag, resize, zoom, focus, workspaces, and opener markers.');
   } finally {
     server.closeAllConnections();
     server.close();

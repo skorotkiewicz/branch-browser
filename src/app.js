@@ -1,7 +1,8 @@
-import { HEADER, clamp, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
+import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
 
 const $ = (id) => document.getElementById(id);
 const board = $('board'), cards = $('cards'), address = $('address');
+cards.style.setProperty('--resize-grip', `${RESIZE_GRIP}px`);
 const api = window.branch;
 const cameras = new Map(), nodes = new Map();
 const svg = 'http://www.w3.org/2000/svg';
@@ -114,9 +115,24 @@ function cardNode(tab) {
   close.onclick = () => void action('close', tab.id);
   header.append(badge, title, close);
   const body = make('div', 'card-body');
-  root.append(header, body);
+  const grip = button('resize-grip', 'Resize tab (drag or use arrow keys)');
+  grip.dataset.resize = tab.id;
+  grip.addEventListener('keydown', (event) => {
+    const offsets = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] };
+    const offset = offsets[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    const current = currentTabs().find((item) => item.id === tab.id && !item.closed);
+    if (!current) return;
+    const size = resizeTab(current, ...offset, 1);
+    Object.assign(current, size);
+    void action('select', current.id);
+    void action('resize', current.id, size);
+    schedule();
+  });
+  root.append(header, body, grip);
   cards.append(root);
-  node = { root, badge, title, body, close };
+  node = { root, badge, title, body, close, grip };
   nodes.set(tab.id, node);
   return node;
 }
@@ -125,7 +141,11 @@ function paint() {
   const tabs = currentTabs(), c = camera(), active = activeTab();
   const root = board.getBoundingClientRect();
   const views = [], boxes = new Map();
-  for (const tab of tabs) boxes.set(tab.id, screenBox(gesture?.kind === 'card' && gesture.id === tab.id ? { ...tab, x: gesture.x, y: gesture.y } : tab, c));
+  for (const tab of tabs) {
+    const dragging = gesture?.id === tab.id && gesture.kind === 'card';
+    const resizing = gesture?.id === tab.id && gesture.kind === 'resize';
+    boxes.set(tab.id, screenBox(dragging ? { ...tab, x: gesture.x, y: gesture.y } : resizing ? { ...tab, ...gesture.size } : tab, c));
+  }
   const ids = new Set(boxes.keys());
   for (const [id, node] of nodes) if (!ids.has(id)) { node.root.remove(); nodes.delete(id); }
   const paths = [];
@@ -142,7 +162,7 @@ function paint() {
     node.root.style.height = `${Math.round(box.height)}px`;
     node.title.textContent = tab.title;
     node.title.title = tab.openerUrl ? `${tab.title}\nOpened from ${tab.openerUrl}` : tab.title;
-    node.close.hidden = tab.closed;
+    node.close.hidden = node.grip.hidden = tab.closed;
     const message = tab.closed ? 'Closed source tab' : tab.error || (tab.loading ? 'Loading page…' : '');
     if (node.body.textContent !== message) node.body.textContent = message;
     const version = `${tab.title}|${tab.favicon}`;
@@ -155,7 +175,7 @@ function paint() {
       p.dataset.child = tab.id;
       paths.push(p);
     }
-    if (!tab.closed && !tab.error) views.push({ id: tab.id, zoom: c.zoom, bounds: { x: box.x + 1, y: box.y + HEADER + 1, width: box.width - 2, height: box.height - HEADER - 2 } });
+    if (!tab.closed && !tab.error) views.push({ id: tab.id, zoom: c.zoom, bounds: { x: box.x + 1, y: box.y + HEADER + 1, width: box.width - 2, height: box.height - HEADER - RESIZE_GRIP - 2 } });
   }
   if (focusMode && active && !active.error) views.push({ id: active.id, zoom: 1, bounds: { x: 10, y: 10, width: root.width - 20, height: root.height - 20 } });
   $('connections').replaceChildren(...paths);
@@ -180,21 +200,30 @@ function setState(next) {
 }
 
 board.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || event.target.closest('button') || focusMode) return;
-  const id = event.target.closest('[data-drag]')?.dataset.drag;
+  const grip = event.target.closest('[data-resize]');
+  if (event.button !== 0 || (event.target.closest('button') && !grip) || focusMode || gesture) return;
+  const id = grip?.dataset.resize ?? event.target.closest('[data-drag]')?.dataset.drag;
   const tab = currentTabs().find((t) => t.id === id && !t.closed);
   const c = camera();
-  gesture = { kind: tab ? 'card' : 'pan', id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
-    fromX: tab?.x ?? c.x, fromY: tab?.y ?? c.y, x: tab?.x ?? c.x, y: tab?.y ?? c.y };
+  const kind = tab ? grip ? 'resize' : 'card' : 'pan';
+  gesture = { kind, id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+    fromX: tab?.x ?? c.x, fromY: tab?.y ?? c.y, x: tab?.x ?? c.x, y: tab?.y ?? c.y, zoom: c.zoom };
+  if (kind === 'resize') gesture.size = gesture.initialSize = { width: tab.width, height: tab.height };
   board.setPointerCapture(event.pointerId);
-  board.classList.add('dragging');
+  board.classList.add(kind === 'resize' ? 'resizing' : 'dragging');
   if (tab) choose(tab);
 });
 board.addEventListener('pointermove', (event) => {
   if (!gesture || event.pointerId !== gesture.pointer) return;
-  const unit = gesture.kind === 'card' ? camera().zoom : 1;
-  gesture.x = gesture.fromX + (event.clientX - gesture.startX) / unit;
-  gesture.y = gesture.fromY + (event.clientY - gesture.startY) / unit;
+  const dx = event.clientX - gesture.startX, dy = event.clientY - gesture.startY;
+  if (gesture.kind === 'resize') {
+    gesture.size = resizeTab(gesture.initialSize, dx, dy, gesture.zoom);
+    schedule();
+    return;
+  }
+  const unit = gesture.kind === 'card' ? gesture.zoom : 1;
+  gesture.x = gesture.fromX + dx / unit;
+  gesture.y = gesture.fromY + dy / unit;
   if (gesture.kind === 'pan') changeCamera({ ...camera(), x: gesture.x, y: gesture.y });
   else schedule();
 });
@@ -202,17 +231,19 @@ function finish(event) {
   if (!gesture || event.pointerId !== gesture.pointer) return;
   const previous = gesture;
   gesture = null;
-  board.classList.remove('dragging');
-  if (previous.kind === 'card') {
-    const tab = state.tabs.find((t) => t.id === previous.id);
-    if (tab) { tab.x = previous.x; tab.y = previous.y; }
-    void action('move', previous.id, { x: previous.x, y: previous.y });
+  board.classList.remove('dragging', 'resizing');
+  if (previous.kind !== 'pan') {
+    const tab = state.tabs.find((t) => t.id === previous.id && !t.closed);
+    const resize = previous.kind === 'resize';
+    const fields = resize ? previous.size : { x: previous.x, y: previous.y };
+    if (tab) Object.assign(tab, fields);
+    void action(resize ? 'resize' : 'move', previous.id, fields);
   }
   schedule();
 }
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) board.addEventListener(name, finish);
 function zoom(multiplier, x = board.clientWidth / 2, y = board.clientHeight / 2) {
-  if (focusMode) return;
+  if (focusMode || gesture) return;
   const c = camera();
   changeCamera(zoomAt(c, multiplier === 0 ? 1 : clamp(c.zoom * multiplier, .45, 1.65), x, y));
 }

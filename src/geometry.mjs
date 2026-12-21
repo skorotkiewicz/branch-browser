@@ -1,10 +1,20 @@
 export const HEADER = 28;
+export const RESIZE_GRIP = 16;
+export const TAB_SIZE_LIMITS = { minWidth: 260, minHeight: 180, maxWidth: 2400, maxHeight: 1800 };
 export const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
+export function resizeTab(tab, dx, dy, zoom) {
+  const { minWidth, minHeight, maxWidth, maxHeight } = TAB_SIZE_LIMITS;
+  return {
+    width: clamp(Math.round(tab.width + dx / zoom), minWidth, maxWidth),
+    height: clamp(Math.round(tab.height + dy / zoom), minHeight, maxHeight),
+  };
+}
+
 export const screenBox = (tab, camera) => ({
   x: tab.x * camera.zoom + camera.x,
   y: tab.y * camera.zoom + camera.y,
   width: tab.width * camera.zoom,
-  height: HEADER + tab.height * camera.zoom,
+  height: HEADER + tab.height * camera.zoom + (tab.closed ? 0 : RESIZE_GRIP),
 });
 export const zoomAt = (camera, zoom, x, y) => ({
   x: x - (x - camera.x) * zoom / camera.zoom,
@@ -33,6 +43,7 @@ export function fitCamera(tabs, width, height) {
   if (!tabs.length) return { x: 0, y: 0, zoom: 1 };
   const left = Math.min(...tabs.map((t) => t.x)), top = Math.min(...tabs.map((t) => t.y));
   const right = Math.max(...tabs.map((t) => t.x + t.width)), bottom = Math.max(...tabs.map((t) => t.y + t.height));
-  const zoom = clamp(Math.min((width - 100) / (right - left), (height - 85) / (bottom - top)), .45, 1);
-  return { x: (width - (right + left) * zoom) / 2, y: (height - HEADER - (bottom + top) * zoom) / 2, zoom };
+  const trim = HEADER + RESIZE_GRIP;
+  const zoom = clamp(Math.min((width - 100) / (right - left), (height - 60 - trim) / (bottom - top)), .45, 1);
+  return { x: (width - (right + left) * zoom) / 2, y: (height - trim - (bottom + top) * zoom) / 2, zoom };
 }

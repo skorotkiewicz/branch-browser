@@ -47,6 +47,7 @@ main { min-height: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr);
 #board { position: relative; overflow: hidden; isolation: isolate; touch-action: none; cursor: grab; background-color: #dff1e8; background-image: radial-gradient(circle, #6ea38b55 1px, transparent 1.3px), linear-gradient(140deg, #f3fbf558, transparent 55%, #c3e6d450); background-size: 20px 20px, 100% 100%; }
 #board.rose { background-color: #f4e6eb; background-image: radial-gradient(circle, #ac768b60 1px, transparent 1.3px), linear-gradient(140deg, #fff8fcb0, transparent 55%, #e8cdda80); }
 #board.dragging { cursor: grabbing; }
+#board.resizing { cursor: nwse-resize; }
 #edges, #cards { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #edges { color: #397f68; overflow: visible; }
 .rose #edges { color: #a45b78; }
@@ -59,6 +60,9 @@ main { min-height: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr);
 .card-header button { border-radius: 5px; width: 24px; height: 23px; padding: 0; }
 .card-body { flex: 1; border-radius: 10px; background: #f8fbf8; border: 1px solid #bed8cc; box-shadow: 0 4px 11px #305d4423; color: #57766a; overflow: hidden; display: grid; place-items: center; font-size: 12px; }
 .selected .card-body { border-color: #6bad91; }
+.resize-grip { position: absolute; right: 1px; bottom: 1px; width: 30px; height: calc(var(--resize-grip) - 1px); border-radius: 0 0 9px 0; pointer-events: auto; cursor: nwse-resize; background: #e7f2eb; }
+.resize-grip::after { content: ''; position: absolute; right: 6px; bottom: 3px; width: 10px; height: 10px; border-radius: 0 0 3px 0; background: linear-gradient(135deg, transparent 39%, #588775 40% 49%, transparent 50% 64%, #588775 65% 74%, transparent 75%); }
+.resize-grip:hover, .resize-grip:focus-visible { background: #c7e4d6; }
 .card.closed .card-body { background: #cce5d88a; border: 1px dashed #77a595; box-shadow: none; }
 .card.closed .card-header { opacity: .65; cursor: default; pointer-events: none; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; color: #274c3f; padding: 20px; }
