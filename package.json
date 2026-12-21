@@ -5,7 +5,9 @@
   "description": "A live-tab canvas browser prototype",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "test:desktop": "electron . --smoke-test"
   },
   "devDependencies": {
     "electron": "45.8.2"
