@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Branch — Canvas browser</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17V7m0 7c0-5 5-6 10-6m-10 6c2 0 4 2 7 3"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="15" cy="18" r="2"/></svg></div><div><strong>Branch</strong><small>CANVAS BROWSER</small></div></div>
+    <nav id="spaces" aria-label="Workspaces"></nav>
+    <div class="top-end"><span class="top-dot"></span> Prototype</div>
+  </header>
+  <div class="browser-bar">
+    <div class="navigation" aria-label="Page navigation">
+      <button id="back" class="icon" type="button" title="Back" aria-label="Back">←</button>
+      <button id="forward" class="icon" type="button" title="Forward" aria-label="Forward">→</button>
+      <button id="reload" class="icon" type="button" title="Reload" aria-label="Reload">↻</button>
+    </div>
+    <form id="location" class="location">
+      <span class="location-mark" aria-hidden="true">⌾</span>
+      <label class="sr" for="address">Website address</label>
+      <input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Enter a website address">
+      <button id="go" type="submit" title="Open address">Go <span aria-hidden="true">↵</span></button>
+    </form>
+    <button id="focus-tab" type="button" title="Focus selected tab" class="focus-button"><span aria-hidden="true">⛶</span> <span id="focus-label">Focus tab</span></button>
+  </div>
+  <main>
+    <aside class="rail" aria-label="Open tabs">
+      <span class="rail-label" aria-hidden="true">TABS</span>
+      <div id="tab-icons"></div>
+      <button id="new-tab" type="button" class="new-tab" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
+    </aside>
+    <section id="board" aria-label="Live tab canvas">
+      <svg id="edges" aria-hidden="true"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs><g id="connections"></g></svg>
+      <div id="cards"></div>
+      <div id="empty" class="empty">
+        <svg class="empty-art" viewBox="0 0 144 85" fill="none" aria-hidden="true"><rect x="5" y="23" width="56" height="40" rx="8"/><rect x="88" y="9" width="49" height="30" rx="7"/><rect x="88" y="49" width="49" height="29" rx="7"/><path d="M15 35h23m-23 8h34m-34 7h17m44-20c4-5 7-6 12-6M60 43c18 0 15 21 28 21m10-43h15m-15 7h26m-26 33h12m-12 7h26"/><circle cx="69" cy="37" r="2"/></svg>
+        <p class="eyebrow">A SPACE FOR YOUR TABS</p>
+        <h1>Start with a page.</h1>
+        <p>Open a site, then open a link in a new tab.<br>The canvas keeps a line back to where you started.</p>
+        <div class="empty-actions"><button id="empty-new" type="button">+ New tab</button></div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="status"><span class="status-dot"></span><span id="status" role="status">0 tabs</span><span class="footer-hint">Drag the background to pan</span></div>
+    <div class="zoom-controls" aria-label="Canvas zoom"><button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button><button id="zoom-level" type="button" title="Reset zoom">100%</button><button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button><button id="fit" type="button" title="Fit tabs to canvas">Fit</button></div>
+    <div class="footer-end">LIVE TABS <span aria-hidden="true">✦</span></div>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

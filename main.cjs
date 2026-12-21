@@ -1,11 +1,8 @@
-const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, protocol, session, net } = require('electron');
+const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, session } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const smoke = process.argv.includes('--smoke-test');
-const wiki = process.argv.includes('--wiki');
-const DEMO = 'canvas-page://demo/';
-const demoFiles = new Set(['reddit.html', 'san-francisco.html', 'alexis.html', 'file.html', 'portrait.svg', 'demo.css', 'wiki.svg', 'bridge.svg']);
 const shellFile = path.join(__dirname, 'src', 'index.html');
 const shellURL = pathToFileURL(shellFile).href;
 const tabs = new Map();
@@ -17,7 +14,6 @@ let workspaceId = 'research';
 let browser, viewport, browsing, topView;
 let serial = 0;
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'canvas-page', privileges: { standard: true, secure: true } }]);
 if (smoke) app.setPath('userData', require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'branch-test-')));
 
 function urlFor(value, guess = false) {
@@ -27,7 +23,6 @@ function urlFor(value, guess = false) {
   try {
     const url = new URL(guess && !/^[a-z][a-z\d+.-]*:/i.test(text) ? `https://${text}` : text);
     if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
-    if (url.protocol === 'canvas-page:' && url.host === 'demo' && !url.username && !url.password && demoFiles.has(url.pathname.slice(1))) return url.href;
   } catch { /* Invalid addresses are reported in the shell. */ }
   return null;
 }
@@ -231,11 +226,6 @@ async function start() {
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);
   browsing.on('will-download', (event) => event.preventDefault());
-  browsing.protocol.handle('canvas-page', (request) => {
-    const permitted = urlFor(request.url);
-    if (!permitted) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(path.join(__dirname, 'src', 'demo', new URL(permitted).pathname.slice(1))).href);
-  });
   browser = new BrowserWindow({
     width: 1400, height: 900, minWidth: 700, minHeight: 500, show: false, title: 'Branch — Canvas browser', backgroundColor: '#e5f3ed',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -250,10 +240,6 @@ async function start() {
   registerShortcuts(browser.webContents);
   browser.on('closed', () => {
     for (const tab of tabs.values()) if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
-  });
-  const source = openTab(wiki ? 'https://en.wikipedia.org/wiki/Reddit' : `${DEMO}reddit.html`, { position: { x: 70, y: 145, width: 555, height: 455 } });
-  openTab(wiki ? 'https://en.wikipedia.org/wiki/San_Francisco' : `${DEMO}san-francisco.html`, {
-    opener: source, activate: false, position: { x: 740, y: 69, width: 535, height: 415 },
   });
   await browser.loadFile(shellFile);
   browser.show();
