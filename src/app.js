@@ -112,9 +112,9 @@ function paint() {
     if (focusMode) continue;
     node.root.classList.toggle('selected', active?.id === tab.id);
     renderCard(node, tab);
-    node.root.style.transform = `translate(${Math.round(box.x)}px, ${Math.round(box.y)}px)`;
-    node.root.style.width = `${Math.round(box.width)}px`;
-    node.root.style.height = `${Math.round(box.height)}px`;
+    node.root.style.transform = `translate(${box.x}px, ${box.y}px)`;
+    node.root.style.width = `${box.width}px`;
+    node.root.style.height = `${box.height}px`;
     if (parent) {
       const p = document.createElementNS(svg, 'path');
       p.setAttribute('class', `edge${tab.closed || tabs.find((t) => t.id === tab.openerId)?.closed ? ' ghost' : ''}`);

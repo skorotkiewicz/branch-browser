@@ -10,11 +10,12 @@ export function resizeTab(tab, dx, dy, zoom) {
   };
 }
 
+// Use the same pixel-aligned edges for the native page, HTML frame and SVG arrows.
 export const screenBox = (tab, camera) => ({
-  x: tab.x * camera.zoom + camera.x,
-  y: tab.y * camera.zoom + camera.y,
-  width: tab.width * camera.zoom,
-  height: HEADER + tab.height * camera.zoom + (tab.closed ? 0 : RESIZE_GRIP),
+  x: Math.round(tab.x * camera.zoom + camera.x),
+  y: Math.round(tab.y * camera.zoom + camera.y),
+  width: Math.round(tab.width * camera.zoom),
+  height: HEADER + Math.round(tab.height * camera.zoom) + (tab.closed ? 0 : RESIZE_GRIP),
 });
 export const zoomAt = (camera, zoom, x, y) => ({
   x: x - (x - camera.x) * zoom / camera.zoom,
@@ -23,18 +24,18 @@ export const zoomAt = (camera, zoom, x, y) => ({
 });
 
 export function edgePath(a, b) {
-  const ax = a.x + a.width / 2, ay = a.y + (a.height + HEADER) / 2;
-  const bx = b.x + b.width / 2, by = b.y + (b.height + HEADER) / 2;
+  const ax = a.x + a.width / 2, ay = a.y + a.height / 2;
+  const bx = b.x + b.width / 2, by = b.y + b.height / 2;
   const dx = bx - ax, dy = by - ay;
   if (Math.abs(dx) / (a.width + b.width) >= Math.abs(dy) / (a.height + b.height)) {
     const side = dx >= 0 ? 1 : -1;
-    const x = ax + side * (a.width / 2 + 2), end = bx - side * (b.width / 2 + 4);
+    const x = ax + side * a.width / 2, end = bx - side * b.width / 2;
     const bend = clamp(Math.abs(end - x) * .5, 28, 180) * side;
     return `M ${x} ${ay} C ${x + bend} ${ay}, ${end - bend} ${by}, ${end} ${by}`;
   }
   const side = dy >= 0 ? 1 : -1;
-  const y = side > 0 ? a.y + a.height + 2 : a.y - 2;
-  const end = side > 0 ? b.y - 4 : b.y + b.height + 4;
+  const y = side > 0 ? a.y + a.height : a.y;
+  const end = side > 0 ? b.y : b.y + b.height;
   const bend = clamp(Math.abs(end - y) * .5, 28, 180) * side;
   return `M ${ax} ${y} C ${ax} ${y + bend}, ${bx} ${end - bend}, ${bx} ${end}`;
 }

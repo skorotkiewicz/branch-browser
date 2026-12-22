@@ -111,7 +111,6 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
   tabs.set(tab.id, tab);
   tab.view.setVisible(false);
   tab.view.setBackgroundColor('#ffffff');
-  tab.view.setBorderRadius(9);
   viewport.addChildView(tab.view, 0);
   if (activate || !workspace(space).activeId) workspace(space).activeId = tab.id;
   const wc = tab.view.webContents;

@@ -13,8 +13,20 @@ test('canvas zoom keeps its anchor point fixed', () => {
 });
 test('the opener remains the path start when its child crosses to the left', () => {
   const camera = { x: 0, y: 0, zoom: 1 };
-  assert.match(edgePath(screenBox(source, camera), screenBox(child, camera)), /^M 432 /);
-  assert.match(edgePath(screenBox(source, camera), screenBox({ ...child, x: -510 }, camera)), /^M 8 /);
+  assert.match(edgePath(screenBox(source, camera), screenBox(child, camera)), /^M 430 192 .* 510 192$/);
+  assert.match(edgePath(screenBox(source, camera), screenBox({ ...child, x: -510 }, camera)), /^M 10 192 .* -90 192$/);
+});
+test('vertical arrows touch the outer title and bottom borders at fractional zoom', () => {
+  const camera = { x: 0.4, y: 1.2, zoom: 0.825 };
+  const upper = screenBox(source, camera);
+  const lower = screenBox({ ...child, x: 40, y: 600 }, camera);
+  const bottom = `${upper.x + upper.width / 2} ${upper.y + upper.height}`;
+  const top = `${lower.x + lower.width / 2} ${lower.y}`;
+  for (const [from, to, start, end] of [[upper, lower, bottom, top], [lower, upper, top, bottom]]) {
+    const path = edgePath(from, to);
+    assert.ok(path.startsWith(`M ${start} C `));
+    assert.ok(path.endsWith(`, ${end}`));
+  }
 });
 test('fit keeps two nearby tabs inside the board', () => {
   const camera = fitCamera([source, child], 700, 550);
