@@ -9,4 +9,8 @@ npm start
 
 Branch starts with zero tabs. Press **+** and enter a website address. Right-click a link and choose **Open link in new tab** to create a connected tab on the canvas. Drag a tab by its title to move it, or drag its bottom-right grip to resize the live page. Drag the blank canvas to pan, or use **Fit** to see all tabs in the current workspace.
 
-See [PLAN.md](PLAN.md) for the design and follow-up work. Tabs and positions aren't restored across restarts yet.
+Branch saves the current session locally. On a later launch, click **Restore Last Session** to reopen your tabs with their sizes, positions, opener arrows, and workspace views. Startup stays empty; opening a new tab or creating a workspace instead starts a new session. Page scroll and back/forward history aren't restored.
+
+Use the **+** in the top workspace bar to create and name an empty workspace. This is separate from the **+** in the left tab rail.
+
+See [PLAN.md](PLAN.md) for the design and follow-up work.

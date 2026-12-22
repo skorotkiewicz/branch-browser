@@ -2,30 +2,66 @@ const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, session } = re
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { resizeTab } = require('./src/geometry.mjs');
+const { urlFor, validCamera, defaultCamera, MAX_NAME, COLORS, encodeSession, readSession, writeSession } = require('./session.cjs');
 
 const smoke = process.argv.includes('--smoke-test');
+const smokeRestore = process.argv.includes('--smoke-restore');
 const shellFile = path.join(__dirname, 'src', 'index.html');
 const shellURL = pathToFileURL(shellFile).href;
 const tabs = new Map();
-const workspaces = [
-  { id: 'research', name: 'Research', color: 'mint', activeId: null },
-  { id: 'scratch', name: 'Scratch', color: 'rose', activeId: null },
+let workspaces = [
+  { id: 'research', name: 'Research', color: 'mint', activeId: null, camera: defaultCamera() },
+  { id: 'scratch', name: 'Scratch', color: 'rose', activeId: null, camera: defaultCamera() },
 ];
 let workspaceId = 'research';
 let browser, viewport, browsing, selectedFrame;
 let serial = 0;
 
-if (smoke) app.setPath('userData', require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'branch-test-')));
+let sessionFile, pendingSession, savingEnabled = false, saveTimer, sessionRestored = false;
 
-function urlFor(value, guess = false) {
-  if (typeof value !== 'string' || value.length > 4096) return null;
-  const text = value.trim();
-  if (!text) return null;
+if (smoke || smokeRestore) {
+  const { mkdtempSync, copyFileSync, rmSync } = require('node:fs');
+  const profile = mkdtempSync(path.join(require('node:os').tmpdir(), 'branch-test-'));
+  if (smokeRestore) copyFileSync(process.env.BRANCH_TEST_SESSION, path.join(profile, 'branch-session.json'));
+  app.setPath('userData', profile);
+  process.on('exit', () => rmSync(profile, { recursive: true, force: true }));
+}
+
+function flushSession() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
   try {
-    const url = new URL(guess && !/^[a-z][a-z\d+.-]*:/i.test(text) ? `https://${text}` : text);
-    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
-  } catch { /* Invalid addresses are reported in the shell. */ }
-  return null;
+    writeSession(sessionFile, encodeSession(workspaceId, workspaces, tabs.values()));
+  } catch (error) { console.error('Could not save Branch session:', error.message); }
+}
+
+function queueSave() {
+  if (!savingEnabled) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSession, 250);
+}
+
+function startNewSession() {
+  pendingSession = null;
+  savingEnabled = true;
+}
+
+function restoreSession() {
+  if (!pendingSession) return false;
+  const saved = pendingSession;
+  startNewSession();
+  sessionRestored = true;
+  workspaces = saved.workspaces;
+  workspaceId = saved.workspaceId;
+  for (const record of saved.tabs) {
+    const tab = { ...record, view: null, favicon: '', loading: !record.closed, error: '', back: false, forward: false };
+    serial = Math.max(serial, Number(tab.id.slice(4)));
+    tabs.set(tab.id, tab);
+    if (!tab.closed) attachPage(tab);
+  }
+  publish();
+  return true;
 }
 
 function workspace(id = workspaceId) {
@@ -35,12 +71,15 @@ function workspace(id = workspaceId) {
 function snapshot() {
   return {
     workspaceId,
+    canRestore: !!pendingSession,
+    sessionRestored,
     workspaces: workspaces.map((item) => ({ ...item })),
     tabs: [...tabs.values()].map(({ view, ...tab }) => ({ ...tab })),
   };
 }
 
 function publish() {
+  queueSave();
   if (!browser || browser.isDestroyed() || browser.webContents.isDestroyed()) return;
   browser.webContents.send('branch:state', snapshot());
   const active = tabs.get(workspace().activeId);
@@ -98,6 +137,7 @@ function navigate(tab, url) {
 }
 
 function openTab(url, { opener, activate = true, position, space = opener?.workspaceId || workspaceId } = {}) {
+  startNewSession();
   const siblings = [...tabs.values()].filter((item) => item.workspaceId === space && item.openerId === (opener?.id ?? null));
   const tab = {
     id: `tab-${++serial}`, workspaceId: space, openerId: opener?.id ?? null, openerUrl: opener?.url ?? null,
@@ -106,13 +146,20 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
     y: position?.y ?? (opener ? opener.y - 76 + siblings.length * 520 : 144 + siblings.length * 48),
     width: position?.width ?? 560,
     height: position?.height ?? 438,
-    view: new WebContentsView({ webPreferences: { session: browsing, sandbox: true, contextIsolation: true, nodeIntegration: false } }),
+    view: null,
   };
   tabs.set(tab.id, tab);
+  if (activate || !workspace(space).activeId) workspace(space).activeId = tab.id;
+  attachPage(tab);
+  publish();
+  return tab;
+}
+
+function attachPage(tab) {
+  tab.view = new WebContentsView({ webPreferences: { session: browsing, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   tab.view.setVisible(false);
   tab.view.setBackgroundColor('#ffffff');
   viewport.addChildView(tab.view, 0);
-  if (activate || !workspace(space).activeId) workspace(space).activeId = tab.id;
   const wc = tab.view.webContents;
   wc.on('before-mouse-event', (_event, input) => { if (input.type === 'mouseDown') select(tab); });
   wc.on('will-navigate', (event, url) => { if (!urlFor(url)) event.preventDefault(); });
@@ -149,9 +196,7 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
     if (!tab.closed) { tab.error = 'This tab stopped responding. Reload to try again.'; tab.loading = false; publish(); }
   });
   registerShortcuts(wc);
-  navigate(tab, url);
-  publish();
-  return tab;
+  navigate(tab, tab.url);
 }
 
 function registerShortcuts(wc) {
@@ -196,6 +241,19 @@ ipcMain.handle('branch:action', (event, action) => {
     case 'workspace':
       if (workspace(action.id)) { workspaceId = action.id; publish(); }
       break;
+    case 'create-workspace': {
+      const name = typeof action.name === 'string' ? action.name.trim() : '';
+      if (!name || name.length > MAX_NAME) return { ok: false, error: `Enter a workspace name (1–${MAX_NAME} characters).` };
+      startNewSession();
+      let i = workspaces.length + 1;
+      while (workspace(`space-${i}`)) i++;
+      const id = `space-${i}`;
+      workspaces.push({ id, name, color: COLORS[workspaces.length % COLORS.length], activeId: null, camera: defaultCamera() });
+      workspaceId = id;
+      publish();
+      return { ok: true, id };
+    }
+    case 'restore-session': return { ok: restoreSession() };
     default: return { ok: false };
   }
   return { ok: true };
@@ -216,6 +274,15 @@ ipcMain.on('branch:frame-input', (event, input) => {
     input.y += bounds.y;
   }
   browser.webContents.send('branch:frame-input', input);
+});
+
+ipcMain.on('branch:camera', (event, update) => {
+  if (!isShell(event) || !update || update.restored !== sessionRestored) return;
+  const ws = workspace(update.id);
+  const camera = validCamera(update.camera);
+  if (!ws || !camera) return;
+  ws.camera = camera;
+  queueSave();
 });
 
 ipcMain.on('branch:layout', (event, layout) => {
@@ -249,7 +316,10 @@ ipcMain.on('branch:layout', (event, layout) => {
 
 async function start() {
   Menu.setApplicationMenu(null);
-  browsing = session.fromPartition(smoke ? 'test-pages' : 'persist:branch-pages');
+  sessionFile = path.join(app.getPath('userData'), 'branch-session.json');
+  pendingSession = readSession(sessionFile);
+  if (pendingSession && !pendingSession.tabs.length && pendingSession.workspaces.length <= 2) pendingSession = null;
+  browsing = session.fromPartition(smoke || smokeRestore ? 'test-pages' : 'persist:branch-pages');
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);
   browsing.on('will-download', (event) => event.preventDefault());
@@ -272,6 +342,7 @@ async function start() {
     wc.on('will-navigate', (event) => event.preventDefault());
     registerShortcuts(wc);
   }
+  browser.on('close', flushSession);
   browser.on('closed', () => {
     if (!selectedFrame.webContents.isDestroyed()) selectedFrame.webContents.close();
     for (const tab of tabs.values()) if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
@@ -279,8 +350,10 @@ async function start() {
   await selectedFrame.webContents.loadFile(path.join(__dirname, 'src', 'frame.html'));
   await browser.loadFile(shellFile);
   browser.show();
-  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport, selectedFrame });
+  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport, selectedFrame, sessionFile });
+  if (smokeRestore) await require('./test/restore.cjs')({ browser, tabs, snapshot, sessionFile });
 }
 
-app.whenReady().then(start).then(() => { if (smoke) app.quit(); }).catch((error) => { console.error(error); app.exit(1); });
+app.whenReady().then(start).then(() => { if (smoke || smokeRestore) app.quit(); }).catch((error) => { console.error(error); app.exit(1); });
+app.on('before-quit', flushSession);
 app.on('window-all-closed', () => app.quit());

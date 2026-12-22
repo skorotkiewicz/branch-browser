@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { app } = require('electron');
+const { readSession } = require('../session.cjs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 async function waitFor(check, description) {
@@ -10,10 +14,10 @@ async function waitFor(check, description) {
   throw new Error(`Timed out: ${description}`);
 }
 
-module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) => {
+module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sessionFile }) => {
   const shell = (script) => browser.webContents.executeJavaScript(script);
-  browser.webContents.on('console-message', (_event, entry) => {
-    if (entry.level === 'error') console.error('Shell:', entry.message);
+  browser.webContents.on('console-message', (event) => {
+    if (event.level === 'error') console.error('Shell:', event.message);
   });
   const server = createServer((request, response) => {
     const child = request.url === '/child';
@@ -22,8 +26,9 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) =>
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    await waitFor(() => shell('document.querySelectorAll("#spaces button").length === 2'), 'the canvas shell initializes');
+    await waitFor(() => shell('document.querySelectorAll("#space-list button").length === 2'), 'the canvas shell initializes');
     assert.equal(tabs.size, 0);
+    assert.equal(await shell('document.querySelector("#restore-session").hidden'), true);
     assert.equal(await shell('document.querySelector("#status").textContent'), '0 tabs');
     assert.equal(await shell('document.querySelector("#tab-icons").children.length'), 0);
     const address = `http://127.0.0.1:${server.address().port}/`;
@@ -115,7 +120,21 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) =>
     await waitFor(() => child.view.getVisible(), 'switching back restores the tab');
     await shell(`document.querySelector('[data-drag="${source.id}"] button').click()`);
     await waitFor(() => shell('document.querySelectorAll(".edge.ghost").length === 1 && document.querySelectorAll(".tab-icon").length === 1'), 'closing the opener preserves its ghost edge');
-    console.log('Desktop smoke test passed: empty startup, live tabs, overlapping selection, branching, scroll, drag, resize, zoom, focus, workspaces, and opener markers.');
+    await shell('document.querySelector("#new-workspace").click()');
+    await waitFor(() => !selectedFrame.getVisible(), 'the workspace dialog is unobstructed by native pages');
+    await shell('document.querySelector("#workspace-name").value = "Reading list"; document.querySelector("#workspace-form").requestSubmit()');
+    await waitFor(() => snapshot().workspaces.length === 3 && snapshot().workspaceId === 'space-3', 'the named workspace is created and selected');
+    assert.equal(await shell('document.querySelector("#tab-icons").children.length'), 0);
+    assert.equal(await shell(`document.querySelector('.space[aria-pressed="true"]').textContent`), 'Reading list');
+    await shell(`document.querySelector('#address').value = ${JSON.stringify(address)}; document.querySelector('#location').requestSubmit()`);
+    await waitFor(() => [...tabs.values()].some((t) => t.workspaceId === 'space-3' && t.title === 'Source'), 'a newly opened tab belongs to the new workspace');
+    await shell('document.querySelector("#zoom-in").click()');
+    await waitFor(() => readSession(sessionFile)?.workspaces.find((w) => w.id === 'space-3')?.camera.zoom === 1.15, 'the session is saved to disk');
+    const { stdout } = await promisify(execFile)(process.execPath, [app.getAppPath(), '--smoke-restore'], {
+      env: { ...process.env, BRANCH_TEST_SESSION: sessionFile }, timeout: 20_000,
+    });
+    console.log(stdout.trim());
+    console.log('Desktop smoke test passed: empty startup, live tabs, overlapping selection, branching, scroll, drag, resize, zoom, focus, workspace creation, restart restore, and opener markers.');
   } finally {
     server.closeAllConnections();
     server.close();

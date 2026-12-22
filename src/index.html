@@ -10,8 +10,8 @@
 <body>
   <header class="top">
     <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17V7m0 7c0-5 5-6 10-6m-10 6c2 0 4 2 7 3"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="15" cy="18" r="2"/></svg></div><div><strong>Branch</strong><small>CANVAS BROWSER</small></div></div>
-    <nav id="spaces" aria-label="Workspaces"></nav>
-    <div class="top-end"><span class="top-dot"></span> Prototype</div>
+    <nav id="spaces" aria-label="Workspaces"><div id="space-list"></div><button id="new-workspace" type="button" title="New workspace" aria-label="New workspace">+</button></nav>
+    <div class="top-end"><span class="top-dot"></span> Branch v0.1</div>
   </header>
   <div class="browser-bar">
     <div class="navigation" aria-label="Page navigation">
@@ -41,7 +41,7 @@
         <p class="eyebrow">A SPACE FOR YOUR TABS</p>
         <h1>Start with a page.</h1>
         <p>Open a site, then open a link in a new tab.<br>The canvas keeps a line back to where you started.</p>
-        <div class="empty-actions"><button id="empty-new" type="button">+ New tab</button></div>
+        <div class="empty-actions"><button id="empty-new" type="button">+ New tab</button><button id="restore-session" type="button" hidden>Restore Last Session</button></div>
       </div>
     </section>
   </main>
@@ -50,6 +50,16 @@
     <div class="zoom-controls" aria-label="Canvas zoom"><button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button><button id="zoom-level" type="button" title="Reset zoom">100%</button><button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button><button id="fit" type="button" title="Fit tabs to canvas">Fit</button></div>
     <div class="footer-end">LIVE TABS <span aria-hidden="true">✦</span></div>
   </footer>
+  <dialog id="workspace-dialog" aria-labelledby="workspace-heading">
+    <form id="workspace-form">
+      <h2 id="workspace-heading">New workspace</h2>
+      <p>Give this space a name. It starts with no tabs.</p>
+      <label for="workspace-name">Workspace name</label>
+      <input id="workspace-name" type="text" placeholder="e.g. Weekend reading" maxlength="32" autocomplete="off" required autofocus>
+      <p id="workspace-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="cancel-workspace" type="button">Cancel</button><button id="create-workspace" type="submit">Create workspace</button></div>
+    </form>
+  </dialog>
   <script type="module" src="app.js"></script>
 </body>
 </html>

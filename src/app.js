@@ -2,7 +2,7 @@ import { make, button, iconFor, createCard, renderCard, bindCanvasInput } from '
 import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
 
 const $ = (id) => document.getElementById(id);
-const board = $('board'), cards = $('cards'), address = $('address');
+const board = $('board'), cards = $('cards'), address = $('address'), workspaceDialog = $('workspace-dialog');
 cards.style.setProperty('--resize-grip', `${RESIZE_GRIP}px`);
 const api = window.branch;
 const cameras = new Map(), nodes = new Map();
@@ -13,10 +13,14 @@ let draft = false, focusMode = false, gesture = null, frame = 0, editingTab, loc
 const currentTabs = () => state.tabs.filter((t) => t.workspaceId === state.workspaceId);
 const activeTab = () => state.tabs.find((t) => t.id === state.workspaces.find((w) => w.id === state.workspaceId)?.activeId && !t.closed);
 function camera() {
-  if (!cameras.has(state.workspaceId)) cameras.set(state.workspaceId, { x: 0, y: 0, zoom: 1 });
+  if (!cameras.has(state.workspaceId)) cameras.set(state.workspaceId, state.workspaces.find((w) => w.id === state.workspaceId)?.camera ?? { x: 0, y: 0, zoom: 1 });
   return cameras.get(state.workspaceId);
 }
-function changeCamera(next) { cameras.set(state.workspaceId, next); schedule(); }
+function changeCamera(next) {
+  cameras.set(state.workspaceId, next);
+  api.camera({ id: state.workspaceId, camera: next, restored: state.sessionRestored });
+  schedule();
+}
 const action = (type, id, fields) => api.action({ type, id, ...fields });
 function locate(tab, always = true) {
   if (!tab || focusMode) return;
@@ -72,15 +76,20 @@ function syncRail(tabs, active) {
   for (const remaining of byId.values()) remaining.remove();
 }
 function syncWorkspaces() {
-  const nav = $('spaces');
-  if (!nav.children.length) for (const w of state.workspaces) {
-    const el = button(`space ${w.color}`, `Switch to ${w.name}`);
-    el.dataset.id = w.id;
-    el.append(make('i'), document.createTextNode(w.name));
-    el.onclick = () => { if (state.workspaceId !== w.id) void action('workspace', w.id); };
-    nav.append(el);
+  const list = $('space-list');
+  for (const w of state.workspaces) {
+    let el = [...list.children].find((item) => item.dataset.id === w.id);
+    if (!el) {
+      el = button(`space ${w.color}`, `Switch to ${w.name}`);
+      el.dataset.id = w.id;
+      el.append(make('i'), document.createTextNode(w.name));
+      el.onclick = () => { if (state.workspaceId !== w.id) void action('workspace', w.id); };
+      list.append(el);
+    }
+    const active = w.id === state.workspaceId;
+    if (active && el.getAttribute('aria-pressed') !== 'true') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.setAttribute('aria-pressed', String(active));
   }
-  for (const el of nav.children) el.setAttribute('aria-pressed', String(el.dataset.id === state.workspaceId));
   board.classList.toggle('rose', state.workspaces.find((w) => w.id === state.workspaceId)?.color === 'rose');
 }
 function cardNode(tab) {
@@ -128,17 +137,20 @@ function paint() {
   if (focusMode && active && !active.error) views.push({ id: active.id, zoom: 1, bounds: { x: 10, y: 10, width: root.width - 20, height: root.height - 20 } });
   $('connections').replaceChildren(...paths);
   $('empty').hidden = tabs.some((tab) => !tab.closed);
+  $('restore-session').hidden = !state.canRestore;
   $('zoom-level').textContent = `${Math.round(c.zoom * 100)}%`;
   for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) $(id).disabled = focusMode;
   const selected = !focusMode && active ? { id: active.id, bounds: boxes.get(active.id) } : null;
-  api.layout({ selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views });
+  api.layout({ selected: workspaceDialog.open ? null : selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views: workspaceDialog.open ? [] : views });
 }
 function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
 function setState(next) {
   if (!next) return;
   const previous = state.workspaceId;
+  const restoring = next.sessionRestored && !state.sessionRestored;
   state = next;
-  if (previous !== state.workspaceId) { draft = false; focusMode = false; addressError = ''; address.blur(); }
+  if (restoring) cameras.clear();
+  if (restoring || previous !== state.workspaceId) { draft = false; focusMode = false; addressError = ''; address.blur(); }
   const active = activeTab();
   if (!active) focusMode = false;
   if (locateNext && next.tabs.some((t) => t.id === locateNext)) {
@@ -211,6 +223,24 @@ $('zoom-level').onclick = () => zoom(0);
 $('fit').onclick = () => changeCamera(fitCamera(currentTabs(), board.clientWidth, board.clientHeight));
 $('focus-tab').onclick = () => { focusMode = !focusMode; updateToolbar(); schedule(); };
 $('new-tab').onclick = $('empty-new').onclick = newTab;
+$('restore-session').onclick = () => void action('restore-session');
+$('new-workspace').onclick = () => {
+  $('workspace-form').reset();
+  $('workspace-error').hidden = true;
+  workspaceDialog.showModal();
+  schedule();
+};
+$('cancel-workspace').onclick = () => workspaceDialog.close();
+workspaceDialog.addEventListener('close', schedule);
+$('workspace-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const result = await action('create-workspace', null, { name: $('workspace-name').value });
+  if (result.ok) workspaceDialog.close();
+  else {
+    $('workspace-error').textContent = result.error;
+    $('workspace-error').hidden = false;
+  }
+});
 async function openAddress(url, create) {
   const result = await action(create ? 'open' : 'navigate', activeTab()?.id, { url });
   if (!result.ok) { addressError = result.error; updateToolbar(); return; }
