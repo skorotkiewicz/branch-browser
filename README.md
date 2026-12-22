@@ -2,6 +2,10 @@
 
 An Electron prototype with live browser tabs on a canvas. Arrows show which tab opened each child tab.
 
+![Branch showing three live Wikipedia tabs on a mint canvas, with arrows from Golden Gate Bridge to San Francisco and Golden Gate](docs/branch-in-action.png)
+
+*The [Golden Gate Bridge](https://en.wikipedia.org/wiki/Golden_Gate_Bridge) tab branches to [San Francisco](https://en.wikipedia.org/wiki/San_Francisco) and [Golden Gate](https://en.wikipedia.org/wiki/Golden_Gate). Pages shown are from Wikipedia.*
+
 ```sh
 npm install
 npm start
