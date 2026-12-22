@@ -14,7 +14,7 @@ async function waitFor(check, description) {
   throw new Error(`Timed out: ${description}`);
 }
 
-module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sessionFile }) => {
+module.exports = async ({ browser, tabs, snapshot, viewport, frames, sessionFile }) => {
   const shell = (script) => browser.webContents.executeJavaScript(script);
   browser.webContents.on('console-message', (event) => {
     if (event.level === 'error') console.error('Shell:', event.message);
@@ -46,11 +46,12 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
     await source.view.webContents.executeJavaScript('window.scrollTo(0, 420)');
     assert.equal(await scrollY(source), 420);
     assert.equal(await scrollY(child), 0);
-    const frame = selectedFrame.webContents;
     async function checkTop(tab) {
-      await waitFor(() => selectedFrame.getVisible() && viewport.children.at(-2) === selectedFrame &&
+      await waitFor(() => frames.get(tab.id)?.ready && viewport.children.at(-2) === frames.get(tab.id).view &&
         viewport.children.at(-1) === tab.view, `${tab.title} frame and live page are on top`);
-      await waitFor(() => frame.executeJavaScript('document.querySelector(".card-title")?.textContent').then((title) => title === tab.title), 'selected title is visible');
+      const selectedFrame = frames.get(tab.id).view;
+      assert.ok(selectedFrame.getVisible());
+      await waitFor(() => selectedFrame.webContents.executeJavaScript('document.querySelector(".selected .card-title")?.textContent').then((title) => title === tab.title), 'selected title is visible');
       const page = tab.view.getBounds(), card = selectedFrame.getBounds();
       assert.equal(card.x + 1, page.x);
       assert.equal(card.y + 29, page.y);
@@ -58,6 +59,7 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
       assert.equal(card.height, page.height + 46);
     }
     await checkTop(child);
+    const childFrame = frames.get(child.id).view, frame = childFrame.webContents;
     // A title update must not turn a live header into a non-interactive closed marker.
     for (const title of ['Loading child', 'Child']) {
       await child.view.webContents.executeJavaScript(`document.title = ${JSON.stringify(title)}`);
@@ -80,9 +82,29 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
     await waitFor(() => child.view.getBounds().x === before.x - 200 && child.y === before.y - 29 + 160, 'dragging moves the native child view');
     await checkTop(child);
     assert.deepEqual(source.view.getBounds(), sourceBeforeDrag, 'moving the child must leave its opener in place');
-    const overlap = selectedFrame.getBounds(), background = source.view.getBounds();
+    const overlap = childFrame.getBounds(), background = source.view.getBounds();
     assert.ok(overlap.x < background.x + background.width && overlap.y > background.y && overlap.y < background.y + background.height);
+    // Select a third tab while the child's title overlaps the source's live page.
+    const third = await shell(`window.branch.action({ type: 'open', url: '${address}' })`);
+    await shell(`window.branch.action({ type: 'move', id: '${third.id}', x: 20, y: 20 })`);
+    await shell(`window.branch.action({ type: 'resize', id: '${third.id}', width: 260, height: 180 })`);
+    await checkTop(tabs.get(third.id));
+    const order = viewport.children;
+    assert.ok(order.indexOf(source.view) < order.indexOf(childFrame));
+    assert.equal(order.indexOf(childFrame) + 1, order.indexOf(child.view));
+    assert.deepEqual(childFrame.getBounds(), overlap);
+    assert.ok(childFrame.getVisible());
+    await waitFor(() => frame.executeJavaScript('document.querySelector(".card:not(.selected) .card-title")?.textContent === "Child"'), 'the middle tab keeps its own inactive title');
+    frame.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...handle });
+    frame.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...handle });
+    await checkTop(child);
+    await shell(`window.branch.action({ type: 'select', id: '${third.id}' })`);
+    await checkTop(tabs.get(third.id));
+    assert.equal(frames.get(child.id).view, childFrame);
+    assert.deepEqual(childFrame.getBounds(), overlap);
     await shell(`window.branch.action({ type: 'select', id: '${source.id}' })`);
+    await checkTop(source);
+    await shell(`window.branch.action({ type: 'close', id: '${third.id}' })`);
     await checkTop(source);
     assert.notEqual(await shell('document.querySelector(".edge").getAttribute("d")'), beforeEdge);
     assert.equal(child.openerId, source.id);
@@ -111,17 +133,17 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
     await shell(`window.branch.action({ type: 'select', id: '${child.id}' })`);
     await checkTop(child);
     await shell('document.querySelector("#focus-tab").click()');
-    await waitFor(() => !source.view.getVisible() && !selectedFrame.getVisible() && child.view.getVisible(), 'focus uses the same live tab');
+    await waitFor(() => !source.view.getVisible() && frames.size === 0 && child.view.getVisible(), 'focus uses the same live tab');
     await shell('document.querySelector("#focus-tab").click()');
     await waitFor(() => source.view.getVisible(), 'returning from focus restores both live views');
     await shell(`document.querySelector('.space[data-id="scratch"]').click()`);
-    await waitFor(() => snapshot().workspaceId === 'scratch' && !selectedFrame.getVisible() && !child.view.getVisible(), 'switching workspace hides other tabs');
+    await waitFor(() => snapshot().workspaceId === 'scratch' && frames.size === 0 && !child.view.getVisible(), 'switching workspace hides other tabs');
     await shell(`document.querySelector('.space[data-id="research"]').click()`);
     await waitFor(() => child.view.getVisible(), 'switching back restores the tab');
     await shell(`document.querySelector('[data-drag="${source.id}"] button').click()`);
     await waitFor(() => shell('document.querySelectorAll(".edge.ghost").length === 1 && document.querySelectorAll(".tab-icon").length === 1'), 'closing the opener preserves its ghost edge');
     await shell('document.querySelector("#new-workspace").click()');
-    await waitFor(() => !selectedFrame.getVisible(), 'the workspace dialog is unobstructed by native pages');
+    await waitFor(() => frames.size === 0, 'the workspace dialog is unobstructed by native pages');
     await shell('document.querySelector("#workspace-name").value = "Reading list"; document.querySelector("input[value=lavender]").click(); document.querySelector("#workspace-form").requestSubmit()');
     await waitFor(() => snapshot().workspaces.length === 3 && snapshot().workspaceId === 'space-3', 'the named workspace is created and selected');
     assert.equal(await shell('document.querySelector("#tab-icons").children.length'), 0);
@@ -136,7 +158,7 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
     assert.equal(await shell('document.querySelector("input[name=color]:checked").value'), 'lavender');
     await shell('document.querySelector("input[value=sky]").click(); document.querySelector("#workspace-form").requestSubmit()');
     await waitFor(() => shell('document.body.dataset.theme === "sky" && !document.querySelector("#workspace-dialog").open'), 'the selected workspace changes theme');
-    await waitFor(() => frame.executeJavaScript('document.body.dataset.theme === "sky"'), 'the native selected frame changes theme');
+    await waitFor(() => frames.get(workspaceTab.id)?.view.webContents.executeJavaScript('document.body.dataset.theme === "sky"'), 'the native selected frame changes theme');
     assert.equal(workspaceTab.view.webContents, workspacePage);
     await shell('document.querySelector("#zoom-in").click()');
     await waitFor(() => readSession(sessionFile)?.workspaces.some((w) => w.id === 'space-3' && w.color === 'sky' && w.camera.zoom === 1.15), 'the session is saved to disk');

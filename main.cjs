@@ -17,7 +17,10 @@ const defaultWorkspaces = [
 ];
 let workspaces = defaultWorkspaces.map((ws) => ({ ...ws, activeId: null, camera: defaultCamera() }));
 let workspaceId = 'research';
-let browser, viewport, browsing, selectedFrame;
+const shellPreferences = { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
+const frames = new Map();
+const spareFrames = [];
+let browser, viewport, browsing;
 let serial = 0;
 
 let sessionFile, pendingSession, savingEnabled = false, saveTimer, sessionRestored = false;
@@ -85,11 +88,6 @@ function publish() {
   queueSave();
   if (!browser || browser.isDestroyed() || browser.webContents.isDestroyed()) return;
   browser.webContents.send('branch:state', snapshot());
-  const active = tabs.get(workspace().activeId);
-  if (active && !selectedFrame.webContents.isDestroyed()) {
-    const { id, title, favicon, openerUrl, loading, error } = active;
-    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, color: workspace().color });
-  }
 }
 
 function select(tab) {
@@ -301,16 +299,79 @@ function intRect(rect) {
   return result.width > 0 && result.height > 0 ? result : null;
 }
 
-// The frame has its own pointer capture but the canvas owns the camera and gestures.
-ipcMain.on('branch:frame-input', (event, input) => {
-  if (event.sender !== selectedFrame?.webContents || event.senderFrame !== event.sender.mainFrame) return;
-  if (input.type === 'zoom') {
-    const bounds = selectedFrame.getBounds();
-    input.x += bounds.x;
-    input.y += bounds.y;
+function configureShell(wc) {
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (event) => event.preventDefault());
+  registerShortcuts(wc);
+}
+
+function createFrame() {
+  const view = new WebContentsView({ webPreferences: shellPreferences });
+  view.setVisible(false);
+  view.setBorderRadius(9);
+  const frame = { view, state: null, ready: false };
+  const wc = view.webContents;
+  configureShell(wc);
+  wc.ipc.on('branch:frame-input', (event, input) => {
+    if (event.senderFrame !== wc.mainFrame || !frame.state) return;
+    if (input.type === 'zoom') {
+      const bounds = view.getBounds();
+      input.x += bounds.x;
+      input.y += bounds.y;
+    }
+    browser.webContents.send('branch:frame-input', input);
+  });
+  wc.on('did-finish-load', () => {
+    frame.ready = true;
+    if (frame.state) wc.send('branch:state', frame.state);
+  });
+  wc.loadFile(path.join(__dirname, 'src', 'frame.html')).catch((error) => {
+    if (!wc.isDestroyed()) console.error('Could not load tab frame:', error.message);
+  });
+  return frame;
+}
+
+function intersects(a, b) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+// The shell is underneath every native page. Only the selected card and cards
+// covering a lower card need native frames. Keep each just below its own page.
+function layoutFrames(cards, active) {
+  const lower = [], needed = new Map();
+  for (const view of viewport.children) {
+    const card = cards.get(view);
+    if (!card) continue;
+    if (card.tab === active || lower.some((box) => intersects(box, card.bounds))) needed.set(card.tab.id, card);
+    lower.push(card.bounds);
   }
-  browser.webContents.send('branch:frame-input', input);
-});
+  for (const [id, frame] of frames) {
+    if (needed.has(id)) continue;
+    frame.view.setVisible(false);
+    viewport.removeChildView(frame.view);
+    frame.state = null;
+    frames.delete(id);
+    spareFrames.push(frame);
+  }
+  for (const [id, { tab, bounds }] of needed) {
+    let frame = frames.get(id);
+    if (!frame) {
+      frame = spareFrames.pop() ?? createFrame();
+      frames.set(id, frame);
+      viewport.addChildView(frame.view, viewport.children.indexOf(tab.view));
+    }
+    frame.view.setBounds(bounds);
+    const { title, favicon, openerUrl, loading, error } = tab;
+    const state = { id, title, favicon, openerUrl, loading, error, selected: tab === active, color: workspace().color };
+    if (!frame.state || Object.keys(state).some((key) => frame.state[key] !== state[key])) {
+      frame.state = state;
+      if (frame.ready) frame.view.webContents.send('branch:state', state);
+    }
+    frame.view.setVisible(true);
+  }
+  // Retain one warm frame, not a renderer for every tab that ever overlapped.
+  while (spareFrames.length > 1) spareFrames.pop().view.webContents.close();
+}
 
 ipcMain.on('branch:camera', (event, update) => {
   if (!isShell(event) || !update || update.restored !== sessionRestored) return;
@@ -326,28 +387,29 @@ ipcMain.on('branch:layout', (event, layout) => {
   const rect = intRect(layout.viewport);
   if (!rect) return;
   viewport.setBounds(rect);
-  const visible = new Set();
+  const visible = new Set(), cards = new Map();
+  const active = tabs.get(workspace().activeId);
+  const board = { ...rect, x: 0, y: 0 };
   for (const item of layout.views) {
     const tab = tabs.get(item?.id);
-    const bounds = intRect(item?.bounds);
-    if (!tab || tab.closed || tab.workspaceId !== workspaceId || !bounds || typeof item.zoom !== 'number' || item.zoom < 0.4 || item.zoom > 2) continue;
-    if (bounds.x >= rect.width || bounds.y >= rect.height || bounds.x + bounds.width <= 0 || bounds.y + bounds.height <= 0) continue;
+    if (!tab || tab.closed || tab.workspaceId !== workspaceId) continue;
+    const card = intRect(item.frame);
+    // A title being dragged outside the board must keep pointer capture.
+    if (card && (tab === active || intersects(card, board))) cards.set(tab.view, { tab, bounds: card });
+    const bounds = intRect(item.bounds);
+    if (!bounds || !intersects(bounds, board) || tab.error || typeof item.zoom !== 'number' || item.zoom < 0.4 || item.zoom > 2) continue;
     visible.add(tab.id);
     tab.view.setBounds(bounds);
     if (Math.abs(tab.view.webContents.getZoomFactor() - item.zoom) > 0.002) tab.view.webContents.setZoomFactor(item.zoom);
     tab.view.setVisible(true);
   }
   for (const tab of tabs.values()) if (tab.view && !visible.has(tab.id)) tab.view.setVisible(false);
-  // Shell CSS cannot stack a header above native pages. Keep one opaque card
-  // frame above the other pages, with the selected live page directly on top.
-  const active = tabs.get(workspace().activeId);
-  const bounds = active && layout.selected?.id === active.id && intRect(layout.selected.bounds);
-  if (bounds) selectedFrame.setBounds(bounds);
-  selectedFrame.setVisible(!!bounds);
   if (active && viewport.children.at(-1) !== active.view) {
-    viewport.addChildView(selectedFrame);
+    const frame = frames.get(active.id);
+    if (frame) viewport.addChildView(frame.view);
     viewport.addChildView(active.view);
   }
+  layoutFrames(cards, active);
 });
 
 async function start() {
@@ -362,7 +424,6 @@ async function start() {
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);
   browsing.on('will-download', (event) => event.preventDefault());
-  const shellPreferences = { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
   browser = new BrowserWindow({
     width: 1400, height: 900, minWidth: 700, minHeight: 500, show: false, title: 'Branch — Canvas browser', backgroundColor: '#e5f3ed',
     webPreferences: shellPreferences,
@@ -372,24 +433,17 @@ async function start() {
   viewport.setBackgroundColor('#00000000');
   viewport.setBorderRadius(1);
   browser.contentView.addChildView(viewport);
-  selectedFrame = new WebContentsView({ webPreferences: shellPreferences });
-  selectedFrame.setVisible(false);
-  selectedFrame.setBorderRadius(9);
-  viewport.addChildView(selectedFrame);
-  for (const wc of [browser.webContents, selectedFrame.webContents]) {
-    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('will-navigate', (event) => event.preventDefault());
-    registerShortcuts(wc);
-  }
+  configureShell(browser.webContents);
   browser.on('close', flushSession);
   browser.on('closed', () => {
-    if (!selectedFrame.webContents.isDestroyed()) selectedFrame.webContents.close();
+    for (const { view } of [...frames.values(), ...spareFrames]) {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }
     for (const tab of tabs.values()) if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
   });
-  await selectedFrame.webContents.loadFile(path.join(__dirname, 'src', 'frame.html'));
   await browser.loadFile(shellFile);
   browser.show();
-  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport, selectedFrame, sessionFile });
+  if (smoke) await require('./test/desktop.cjs')({ browser, tabs, snapshot, workspace, viewport, frames, sessionFile });
   if (smokeRestore) await require('./test/restore.cjs')({ browser, tabs, snapshot, sessionFile });
 }
 

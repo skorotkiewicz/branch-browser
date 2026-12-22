@@ -9,9 +9,9 @@ let card;
 window.branch.onState((tab) => {
   if (card?.root.dataset.id !== tab.id) {
     card = createCard(tab.id, input);
-    card.root.classList.add('selected');
     surface.replaceChildren(card.root);
   }
+  card.root.classList.toggle('selected', tab.selected);
   surface.dataset.theme = tab.color;
   renderCard(card, tab);
 });

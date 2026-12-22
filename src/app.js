@@ -143,7 +143,7 @@ function paint() {
       p.dataset.child = tab.id;
       paths.push(p);
     }
-    if (!tab.closed && !tab.error) views.push({ id: tab.id, zoom: c.zoom, bounds: { x: box.x + 1, y: box.y + HEADER + 1, width: box.width - 2, height: box.height - HEADER - RESIZE_GRIP - 2 } });
+    if (!tab.closed) views.push({ id: tab.id, frame: box, zoom: c.zoom, bounds: { x: box.x + 1, y: box.y + HEADER + 1, width: box.width - 2, height: box.height - HEADER - RESIZE_GRIP - 2 } });
   }
   if (focusMode && active && !active.error) views.push({ id: active.id, zoom: 1, bounds: { x: 10, y: 10, width: root.width - 20, height: root.height - 20 } });
   $('connections').replaceChildren(...paths);
@@ -151,9 +151,8 @@ function paint() {
   $('restore-session').hidden = !state.canRestore;
   $('zoom-level').textContent = `${Math.round(c.zoom * 100)}%`;
   for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) $(id).disabled = focusMode;
-  const selected = !focusMode && active ? { id: active.id, bounds: boxes.get(active.id) } : null;
   const modalOpen = workspaceDialog.open || removeDialog.open;
-  api.layout({ selected: modalOpen ? null : selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views: modalOpen ? [] : views });
+  api.layout({ workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views: modalOpen ? [] : views });
 }
 function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
 function setState(next) {
