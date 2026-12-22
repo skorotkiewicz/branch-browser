@@ -114,27 +114,37 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame, sess
     await waitFor(() => !source.view.getVisible() && !selectedFrame.getVisible() && child.view.getVisible(), 'focus uses the same live tab');
     await shell('document.querySelector("#focus-tab").click()');
     await waitFor(() => source.view.getVisible(), 'returning from focus restores both live views');
-    await shell('document.querySelector(".space.rose").click()');
+    await shell(`document.querySelector('.space[data-id="scratch"]').click()`);
     await waitFor(() => snapshot().workspaceId === 'scratch' && !selectedFrame.getVisible() && !child.view.getVisible(), 'switching workspace hides other tabs');
-    await shell('document.querySelector(".space.mint").click()');
+    await shell(`document.querySelector('.space[data-id="research"]').click()`);
     await waitFor(() => child.view.getVisible(), 'switching back restores the tab');
     await shell(`document.querySelector('[data-drag="${source.id}"] button').click()`);
     await waitFor(() => shell('document.querySelectorAll(".edge.ghost").length === 1 && document.querySelectorAll(".tab-icon").length === 1'), 'closing the opener preserves its ghost edge');
     await shell('document.querySelector("#new-workspace").click()');
     await waitFor(() => !selectedFrame.getVisible(), 'the workspace dialog is unobstructed by native pages');
-    await shell('document.querySelector("#workspace-name").value = "Reading list"; document.querySelector("#workspace-form").requestSubmit()');
+    await shell('document.querySelector("#workspace-name").value = "Reading list"; document.querySelector("input[value=lavender]").click(); document.querySelector("#workspace-form").requestSubmit()');
     await waitFor(() => snapshot().workspaces.length === 3 && snapshot().workspaceId === 'space-3', 'the named workspace is created and selected');
     assert.equal(await shell('document.querySelector("#tab-icons").children.length'), 0);
+    assert.equal(snapshot().workspaces.find((w) => w.id === 'space-3').color, 'lavender');
+    assert.equal(await shell('document.body.dataset.theme'), 'lavender');
     assert.equal(await shell(`document.querySelector('.space[aria-pressed="true"]').textContent`), 'Reading list');
     await shell(`document.querySelector('#address').value = ${JSON.stringify(address)}; document.querySelector('#location').requestSubmit()`);
     await waitFor(() => [...tabs.values()].some((t) => t.workspaceId === 'space-3' && t.title === 'Source'), 'a newly opened tab belongs to the new workspace');
+    const workspaceTab = [...tabs.values()].find((t) => t.workspaceId === 'space-3');
+    const workspacePage = workspaceTab.view.webContents;
+    await shell('document.querySelector("#edit-workspace-color").click()');
+    assert.equal(await shell('document.querySelector("input[name=color]:checked").value'), 'lavender');
+    await shell('document.querySelector("input[value=sky]").click(); document.querySelector("#workspace-form").requestSubmit()');
+    await waitFor(() => shell('document.body.dataset.theme === "sky" && !document.querySelector("#workspace-dialog").open'), 'the selected workspace changes theme');
+    await waitFor(() => frame.executeJavaScript('document.body.dataset.theme === "sky"'), 'the native selected frame changes theme');
+    assert.equal(workspaceTab.view.webContents, workspacePage);
     await shell('document.querySelector("#zoom-in").click()');
-    await waitFor(() => readSession(sessionFile)?.workspaces.find((w) => w.id === 'space-3')?.camera.zoom === 1.15, 'the session is saved to disk');
+    await waitFor(() => readSession(sessionFile)?.workspaces.some((w) => w.id === 'space-3' && w.color === 'sky' && w.camera.zoom === 1.15), 'the session is saved to disk');
     const { stdout } = await promisify(execFile)(process.execPath, [app.getAppPath(), '--smoke-restore'], {
       env: { ...process.env, BRANCH_TEST_SESSION: sessionFile }, timeout: 20_000,
     });
     console.log(stdout.trim());
-    console.log('Desktop smoke test passed: empty startup, live tabs, overlapping selection, branching, scroll, drag, resize, zoom, focus, workspace creation, restart restore, and opener markers.');
+    console.log('Desktop smoke test passed: empty startup, live tabs, overlapping selection, branching, scroll, drag, resize, zoom, focus, workspace creation and colors, restart restore, and opener markers.');
   } finally {
     server.closeAllConnections();
     server.close();

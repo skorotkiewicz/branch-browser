@@ -2,17 +2,20 @@ const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, session } = re
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { resizeTab } = require('./src/geometry.mjs');
-const { urlFor, validCamera, defaultCamera, MAX_NAME, COLORS, encodeSession, readSession, writeSession } = require('./session.cjs');
+const { urlFor, validCamera, defaultCamera, MAX_NAME, encodeSession, readSession, writeSession } = require('./session.cjs');
+
+const { isWorkspaceTheme } = require('./src/workspace-themes.mjs');
 
 const smoke = process.argv.includes('--smoke-test');
 const smokeRestore = process.argv.includes('--smoke-restore');
 const shellFile = path.join(__dirname, 'src', 'index.html');
 const shellURL = pathToFileURL(shellFile).href;
 const tabs = new Map();
-let workspaces = [
-  { id: 'research', name: 'Research', color: 'mint', activeId: null, camera: defaultCamera() },
-  { id: 'scratch', name: 'Scratch', color: 'rose', activeId: null, camera: defaultCamera() },
+const defaultWorkspaces = [
+  { id: 'research', name: 'Research', color: 'mint' },
+  { id: 'scratch', name: 'Scratch', color: 'rose' },
 ];
+let workspaces = defaultWorkspaces.map((ws) => ({ ...ws, activeId: null, camera: defaultCamera() }));
 let workspaceId = 'research';
 let browser, viewport, browsing, selectedFrame;
 let serial = 0;
@@ -85,7 +88,7 @@ function publish() {
   const active = tabs.get(workspace().activeId);
   if (active && !selectedFrame.webContents.isDestroyed()) {
     const { id, title, favicon, openerUrl, loading, error } = active;
-    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, rose: workspace().color === 'rose' });
+    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, color: workspace().color });
   }
 }
 
@@ -249,14 +252,27 @@ ipcMain.handle('branch:action', (event, action) => {
     case 'create-workspace': {
       const name = typeof action.name === 'string' ? action.name.trim() : '';
       if (!name || name.length > MAX_NAME) return { ok: false, error: `Enter a workspace name (1–${MAX_NAME} characters).` };
+      const color = action.color;
+      if (!isWorkspaceTheme(color)) return { ok: false, error: 'Choose a workspace color.' };
       startNewSession();
       let i = workspaces.length + 1;
       while (workspace(`space-${i}`)) i++;
       const id = `space-${i}`;
-      workspaces.push({ id, name, color: COLORS[workspaces.length % COLORS.length], activeId: null, camera: defaultCamera() });
+      workspaces.push({ id, name, color, activeId: null, camera: defaultCamera() });
       workspaceId = id;
       publish();
       return { ok: true, id };
+    }
+    case 'recolor-workspace': {
+      if (pendingSession) return { ok: false, error: 'Restore your last session before changing workspace colors.' };
+      const ws = workspaces.find((item) => item.id === action.id);
+      if (!ws || !isWorkspaceTheme(action.color)) return { ok: false, error: 'Choose a valid workspace color.' };
+      if (ws.color !== action.color) {
+        startNewSession();
+        ws.color = action.color;
+        publish();
+      }
+      break;
     }
     case 'remove-workspace': {
       if (pendingSession) return { ok: false, error: 'Restore your last session before removing a workspace.' };
@@ -338,7 +354,10 @@ async function start() {
   Menu.setApplicationMenu(null);
   sessionFile = path.join(app.getPath('userData'), 'branch-session.json');
   pendingSession = readSession(sessionFile);
-  if (pendingSession && !pendingSession.tabs.length && pendingSession.workspaces.map((ws) => ws.id).join(',') === 'research,scratch') pendingSession = null;
+  if (pendingSession && !pendingSession.tabs.length && pendingSession.workspaces.length === defaultWorkspaces.length &&
+      pendingSession.workspaces.every((ws, i) => ws.id === defaultWorkspaces[i].id && ws.color === defaultWorkspaces[i].color)) {
+    pendingSession = null;
+  }
   browsing = session.fromPartition(smoke || smokeRestore ? 'test-pages' : 'persist:branch-pages');
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);

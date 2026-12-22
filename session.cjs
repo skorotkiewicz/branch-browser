@@ -1,9 +1,9 @@
 const fs = require('node:fs');
 const { resizeTab } = require('./src/geometry.mjs');
+const { isWorkspaceTheme } = require('./src/workspace-themes.mjs');
 
 const VERSION = 1;
 const MAX_NAME = 32;
-const COLORS = ['mint', 'rose'];
 const defaultCamera = () => ({ x: 0, y: 0, zoom: 1 });
 
 function urlFor(value, guess = false) {
@@ -39,7 +39,7 @@ function decodeSession(data) {
   for (const workspace of data.workspaces) {
     const { id, name, color, camera, activeId } = workspace ?? {};
     if (typeof id !== 'string' || !/^[a-z][\w-]{0,80}$/.test(id) || spaces.has(id) || typeof name !== 'string' || !name.trim()) continue;
-    spaces.set(id, { id, name: name.trim().slice(0, MAX_NAME), color: COLORS.includes(color) ? color : COLORS[0], camera: validCamera(camera) ?? defaultCamera(), activeId });
+    spaces.set(id, { id, name: name.trim().slice(0, MAX_NAME), color: isWorkspaceTheme(color) ? color : 'mint', camera: validCamera(camera) ?? defaultCamera(), activeId });
   }
   if (!spaces.size) return null;
   for (const record of data.tabs) {
@@ -76,4 +76,4 @@ function writeSession(file, data) {
   fs.renameSync(tmp, file);
 }
 
-module.exports = { urlFor, validCamera, defaultCamera, MAX_NAME, COLORS, encodeSession, decodeSession, readSession, writeSession };
+module.exports = { urlFor, validCamera, defaultCamera, MAX_NAME, encodeSession, decodeSession, readSession, writeSession };

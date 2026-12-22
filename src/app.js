@@ -1,5 +1,6 @@
 import { make, button, iconFor, createCard, renderCard, bindCanvasInput } from './card.js';
 import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
+import { workspaceThemes } from './workspace-themes.mjs';
 
 const $ = (id) => document.getElementById(id);
 const board = $('board'), cards = $('cards'), address = $('address'), workspaceDialog = $('workspace-dialog'), removeDialog = $('remove-workspace-dialog');
@@ -82,12 +83,13 @@ function syncWorkspaces() {
     let el = buttons.get(w.id);
     buttons.delete(w.id);
     if (!el) {
-      el = button(`space ${w.color}`, `Switch to ${w.name}`);
+      el = button('space', `Switch to ${w.name}`);
       el.dataset.id = w.id;
       el.append(make('i'), document.createTextNode(w.name));
       el.onclick = () => { if (state.workspaceId !== w.id) void action('workspace', w.id); };
       list.append(el);
     }
+    el.dataset.theme = w.color;
     const active = w.id === state.workspaceId;
     if (active && el.getAttribute('aria-pressed') !== 'true') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     el.setAttribute('aria-pressed', String(active));
@@ -96,7 +98,10 @@ function syncWorkspaces() {
   const remove = $('remove-workspace');
   remove.disabled = state.workspaces.length <= 1 || state.canRestore;
   remove.title = state.canRestore ? 'Restore your last session before removing a workspace' : state.workspaces.length <= 1 ? 'Keep at least one workspace' : 'Remove current workspace';
-  board.classList.toggle('rose', state.workspaces.find((w) => w.id === state.workspaceId)?.color === 'rose');
+  const edit = $('edit-workspace-color');
+  edit.disabled = !state.workspaceId || state.canRestore;
+  edit.title = state.canRestore ? 'Restore your last session before changing workspace colors' : 'Change workspace color';
+  document.body.dataset.theme = state.workspaces.find((w) => w.id === state.workspaceId)?.color ?? 'mint';
 }
 function cardNode(tab) {
   let node = nodes.get(tab.id);
@@ -231,17 +236,49 @@ $('fit').onclick = () => changeCamera(fitCamera(currentTabs(), board.clientWidth
 $('focus-tab').onclick = () => { focusMode = !focusMode; updateToolbar(); schedule(); };
 $('new-tab').onclick = $('empty-new').onclick = newTab;
 $('restore-session').onclick = () => void action('restore-session');
-$('new-workspace').onclick = () => {
+const colorOptions = workspaceDialog.querySelector('.color-options');
+for (const { id, label } of workspaceThemes) {
+  const option = make('label', 'color-option');
+  option.dataset.theme = id;
+  const radio = make('input');
+  radio.type = 'radio';
+  radio.name = 'color';
+  radio.value = id;
+  radio.required = true;
+  const swatch = make('span', 'color-swatch');
+  swatch.setAttribute('aria-hidden', 'true');
+  option.append(radio, swatch, document.createTextNode(label));
+  colorOptions.append(option);
+}
+function showWorkspaceDialog(ws) {
   $('workspace-form').reset();
   $('workspace-error').hidden = true;
+  const editing = Boolean(ws);
+  workspaceDialog.dataset.workspaceId = ws?.id ?? '';
+  $('workspace-heading').textContent = editing ? 'Change workspace color' : 'New workspace';
+  $('workspace-description').textContent = editing ? `Choose a color for “${ws.name}”.` : 'Give this space a name. It starts with no tabs.';
+  $('workspace-name-field').hidden = editing;
+  $('workspace-name').disabled = editing;
+  $('create-workspace').textContent = editing ? 'Save color' : 'Create workspace';
+  const defaultColor = workspaceThemes[state.workspaces.length % workspaceThemes.length].id;
+  const radio = [...colorOptions.querySelectorAll('input')].find((input) => input.value === (ws?.color ?? defaultColor));
+  radio.checked = true;
   workspaceDialog.showModal();
+  (editing ? radio : $('workspace-name')).focus();
   schedule();
+}
+$('new-workspace').onclick = () => showWorkspaceDialog();
+$('edit-workspace-color').onclick = () => {
+  const ws = state.workspaces.find((item) => item.id === state.workspaceId);
+  if (ws) showWorkspaceDialog(ws);
 };
 $('cancel-workspace').onclick = () => workspaceDialog.close();
 workspaceDialog.addEventListener('close', schedule);
 $('workspace-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const result = await action('create-workspace', null, { name: $('workspace-name').value });
+  const id = workspaceDialog.dataset.workspaceId;
+  const color = new FormData(event.currentTarget).get('color');
+  const result = await action(id ? 'recolor-workspace' : 'create-workspace', id, { name: $('workspace-name').value, color });
   if (result.ok) workspaceDialog.close();
   else {
     $('workspace-error').textContent = result.error;

@@ -11,6 +11,6 @@ Branch starts with zero tabs. Press **+** and enter a website address. Right-cli
 
 Branch saves the current session locally. On a later launch, click **Restore Last Session** to reopen your tabs with their sizes, positions, opener arrows, and workspace views. Startup stays empty; opening a new tab or creating a workspace instead starts a new session. Page scroll and back/forward history aren't restored.
 
-Use the **+** in the top workspace bar to create and name an empty workspace. This is separate from the **+** in the left tab rail. To remove a workspace, select it and click the trash icon in the top bar. Confirming closes its tabs. Branch keeps at least one workspace.
+Use the **+** in the top workspace bar to create and name an empty workspace and choose its color. Click the palette icon in the top bar to change the current workspace’s color later. This is separate from the **+** in the left tab rail. To remove a workspace, select it and click the trash icon in the top bar. Confirming closes its tabs. Branch keeps at least one workspace.
 
 See [PLAN.md](PLAN.md) for the design and follow-up work.

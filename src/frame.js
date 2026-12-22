@@ -12,6 +12,6 @@ window.branch.onState((tab) => {
     card.root.classList.add('selected');
     surface.replaceChildren(card.root);
   }
-  surface.classList.toggle('rose', tab.rose);
+  surface.dataset.theme = tab.color;
   renderCard(card, tab);
 });

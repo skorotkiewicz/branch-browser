@@ -10,7 +10,7 @@
 <body>
   <header class="top">
     <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17V7m0 7c0-5 5-6 10-6m-10 6c2 0 4 2 7 3"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="15" cy="18" r="2"/></svg></div><div><strong>Branch</strong><small>CANVAS BROWSER</small></div></div>
-    <nav id="spaces" aria-label="Workspaces"><div id="space-list"></div><button id="new-workspace" type="button" title="New workspace" aria-label="New workspace">+</button><button id="remove-workspace" type="button" title="Remove current workspace" aria-label="Remove current workspace" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.5 9h6l.5-9M7 6.5v4m2-4v4"/></svg></button></nav>
+    <nav id="spaces" aria-label="Workspaces"><div id="space-list"></div><button id="new-workspace" type="button" title="New workspace" aria-label="New workspace">+</button><button id="edit-workspace-color" type="button" title="Change workspace color" aria-label="Change workspace color" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a5.8 5.8 0 1 0 0 11.6h.8c.8 0 1.2-.8.8-1.4-.5-.8.1-1.8 1.1-1.8h.8c1.2 0 2.3-1 2.3-2.4A5.8 5.8 0 0 0 8 2.2Z"/><circle cx="5" cy="7.8" r=".65"/><circle cx="7" cy="5.1" r=".65"/><circle cx="10.4" cy="5.3" r=".65"/></svg></button><button id="remove-workspace" type="button" title="Remove current workspace" aria-label="Remove current workspace" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.5 9h6l.5-9M7 6.5v4m2-4v4"/></svg></button></nav>
     <div class="top-end"><span class="top-dot"></span> Branch v0.1</div>
   </header>
   <div class="browser-bar">
@@ -53,9 +53,12 @@
   <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
     <form id="workspace-form">
       <h2 id="workspace-heading">New workspace</h2>
-      <p>Give this space a name. It starts with no tabs.</p>
-      <label for="workspace-name">Workspace name</label>
-      <input id="workspace-name" type="text" placeholder="e.g. Weekend reading" maxlength="32" autocomplete="off" required autofocus>
+      <p id="workspace-description">Give this space a name. It starts with no tabs.</p>
+      <div id="workspace-name-field">
+        <label for="workspace-name">Workspace name</label>
+        <input id="workspace-name" type="text" placeholder="e.g. Weekend reading" maxlength="32" autocomplete="off" required>
+      </div>
+      <fieldset id="workspace-colors"><legend>Canvas color</legend><div class="color-options"></div></fieldset>
       <p id="workspace-error" role="alert" hidden></p>
       <div class="dialog-actions"><button id="cancel-workspace" type="button">Cancel</button><button id="create-workspace" type="submit">Create workspace</button></div>
     </form>

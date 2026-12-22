@@ -29,6 +29,9 @@ module.exports = async ({ browser, tabs, snapshot, sessionFile }) => {
     if (restored.view) assert.equal(restored.view.webContents.getURL(), record.url);
   }
   const space = saved.workspaces.find((w) => w.id === saved.workspaceId);
+  assert.equal(space.color, 'sky');
+  await waitFor(() => shell('document.body.dataset.theme === "sky"'), 'the saved workspace theme is applied');
+  assert.equal(await shell('getComputedStyle(document.querySelector("#board")).backgroundColor'), 'rgb(226, 237, 248)');
   const scale = (camera) => `${Math.round(camera.zoom * 100)}%`;
   await waitFor(() => shell(`document.querySelector('#zoom-level').textContent === ${JSON.stringify(scale(space.camera))}`), 'the active workspace zoom is restored');
   await shell('document.querySelector(\'.space[data-id="research"]\').click()');
