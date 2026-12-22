@@ -95,12 +95,17 @@ function select(tab) {
   publish();
 }
 
-function closeTab(tab) {
-  if (!tab || tab.closed) return;
+function closePage(tab) {
   tab.closed = true;
+  if (!tab.view) return;
   viewport.removeChildView(tab.view);
   tab.view.webContents.close();
   tab.view = null;
+}
+
+function closeTab(tab) {
+  if (!tab || tab.closed) return;
+  closePage(tab);
   const ws = workspace(tab.workspaceId);
   if (ws.activeId === tab.id) {
     const parent = tabs.get(tab.openerId);
@@ -253,6 +258,21 @@ ipcMain.handle('branch:action', (event, action) => {
       publish();
       return { ok: true, id };
     }
+    case 'remove-workspace': {
+      if (pendingSession) return { ok: false, error: 'Restore your last session before removing a workspace.' };
+      if (workspaces.length <= 1) return { ok: false, error: 'Keep at least one workspace.' };
+      const index = workspaces.findIndex((ws) => ws.id === action.id);
+      if (index < 0) return { ok: false, error: 'This workspace no longer exists.' };
+      startNewSession();
+      workspaces.splice(index, 1);
+      if (workspaceId === action.id) workspaceId = workspaces[Math.min(index, workspaces.length - 1)].id;
+      for (const [id, tab] of tabs) if (tab.workspaceId === action.id) {
+        tabs.delete(id);
+        closePage(tab);
+      }
+      publish();
+      break;
+    }
     case 'restore-session': return { ok: restoreSession() };
     default: return { ok: false };
   }
@@ -318,7 +338,7 @@ async function start() {
   Menu.setApplicationMenu(null);
   sessionFile = path.join(app.getPath('userData'), 'branch-session.json');
   pendingSession = readSession(sessionFile);
-  if (pendingSession && !pendingSession.tabs.length && pendingSession.workspaces.length <= 2) pendingSession = null;
+  if (pendingSession && !pendingSession.tabs.length && pendingSession.workspaces.map((ws) => ws.id).join(',') === 'research,scratch') pendingSession = null;
   browsing = session.fromPartition(smoke || smokeRestore ? 'test-pages' : 'persist:branch-pages');
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);

@@ -16,6 +16,7 @@ module.exports = async ({ browser, tabs, snapshot, sessionFile }) => {
   const shell = (script) => browser.webContents.executeJavaScript(script);
   await waitFor(() => shell('!document.querySelector("#restore-session").hidden'), 'restore is offered without opening any pages');
   assert.equal(tabs.size, 0);
+  assert.equal(await shell('document.querySelector("#remove-workspace").disabled'), true);
   assert.equal(await shell('document.querySelector("#status").textContent'), '0 tabs');
   await shell('document.querySelector("#restore-session").click()');
   await waitFor(() => snapshot().sessionRestored && [...tabs.values()].filter((t) => !t.closed).every((t) => !t.loading), 'saved URLs reopen');
@@ -34,5 +35,20 @@ module.exports = async ({ browser, tabs, snapshot, sessionFile }) => {
   const research = saved.workspaces.find((w) => w.id === 'research');
   await waitFor(() => shell(`document.querySelector('#zoom-level').textContent === ${JSON.stringify(scale(research.camera))} && document.querySelectorAll('.edge.ghost').length === 1`), 'the other workspace zoom and opener arrow are restored');
   assert.equal(await shell('document.querySelector("#restore-session").hidden'), true);
+  await shell('document.querySelector("#remove-workspace").click()');
+  assert.match(await shell('document.querySelector("#remove-workspace-detail").textContent'), /Research.*1 tab/);
+  await shell('document.querySelector("#cancel-remove-workspace").click()');
+  assert.equal(snapshot().workspaces.length, 3);
+  await shell('document.querySelector("#remove-workspace").click(); document.querySelector("#remove-workspace-form").requestSubmit()');
+  await waitFor(() => snapshot().workspaces.length === 2 && snapshot().workspaceId === 'scratch', 'removing the selected workspace switches to its neighbor');
+  assert.equal([...tabs.values()].some((t) => t.workspaceId === 'research'), false);
+  assert.ok([...tabs.values()].some((t) => t.workspaceId === 'space-3' && !t.closed));
+  await waitFor(() => shell(`!document.querySelector('.space[data-id="research"]') && !document.querySelector('#remove-workspace-dialog').open`), 'the removed workspace is gone from the bar');
+  await shell('document.querySelector("#remove-workspace").click(); document.querySelector("#remove-workspace-form").requestSubmit()');
+  await waitFor(() => shell('document.querySelector("#remove-workspace").disabled'), 'the last workspace cannot be removed');
+  assert.equal(snapshot().workspaceId, 'space-3');
+  assert.equal((await shell('window.branch.action({ type: "remove-workspace", id: "space-3" })')).ok, false);
+  await waitFor(() => readSession(sessionFile)?.workspaces.length === 1, 'workspace removal is saved to disk');
+  console.log('Workspace removal test passed: cancel, tab cleanup, workspace fallback, last-workspace guard, and persistence.');
   console.log('Session restart test passed: empty launch, optional restore, named workspaces, live tabs, cameras, and saved opener links.');
 };

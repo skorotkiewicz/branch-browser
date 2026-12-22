@@ -2,7 +2,7 @@ import { make, button, iconFor, createCard, renderCard, bindCanvasInput } from '
 import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
 
 const $ = (id) => document.getElementById(id);
-const board = $('board'), cards = $('cards'), address = $('address'), workspaceDialog = $('workspace-dialog');
+const board = $('board'), cards = $('cards'), address = $('address'), workspaceDialog = $('workspace-dialog'), removeDialog = $('remove-workspace-dialog');
 cards.style.setProperty('--resize-grip', `${RESIZE_GRIP}px`);
 const api = window.branch;
 const cameras = new Map(), nodes = new Map();
@@ -77,8 +77,10 @@ function syncRail(tabs, active) {
 }
 function syncWorkspaces() {
   const list = $('space-list');
+  const buttons = new Map(Array.from(list.children, (item) => [item.dataset.id, item]));
   for (const w of state.workspaces) {
-    let el = [...list.children].find((item) => item.dataset.id === w.id);
+    let el = buttons.get(w.id);
+    buttons.delete(w.id);
     if (!el) {
       el = button(`space ${w.color}`, `Switch to ${w.name}`);
       el.dataset.id = w.id;
@@ -90,6 +92,10 @@ function syncWorkspaces() {
     if (active && el.getAttribute('aria-pressed') !== 'true') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     el.setAttribute('aria-pressed', String(active));
   }
+  for (const [id, el] of buttons) { el.remove(); cameras.delete(id); }
+  const remove = $('remove-workspace');
+  remove.disabled = state.workspaces.length <= 1 || state.canRestore;
+  remove.title = state.canRestore ? 'Restore your last session before removing a workspace' : state.workspaces.length <= 1 ? 'Keep at least one workspace' : 'Remove current workspace';
   board.classList.toggle('rose', state.workspaces.find((w) => w.id === state.workspaceId)?.color === 'rose');
 }
 function cardNode(tab) {
@@ -141,7 +147,8 @@ function paint() {
   $('zoom-level').textContent = `${Math.round(c.zoom * 100)}%`;
   for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) $(id).disabled = focusMode;
   const selected = !focusMode && active ? { id: active.id, bounds: boxes.get(active.id) } : null;
-  api.layout({ selected: workspaceDialog.open ? null : selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views: workspaceDialog.open ? [] : views });
+  const modalOpen = workspaceDialog.open || removeDialog.open;
+  api.layout({ selected: modalOpen ? null : selected, workspaceId: state.workspaceId, viewport: { x: root.x, y: root.y, width: root.width, height: root.height }, views: modalOpen ? [] : views });
 }
 function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
 function setState(next) {
@@ -239,6 +246,29 @@ $('workspace-form').addEventListener('submit', async (event) => {
   else {
     $('workspace-error').textContent = result.error;
     $('workspace-error').hidden = false;
+  }
+});
+$('remove-workspace').onclick = () => {
+  const ws = state.workspaces.find((item) => item.id === state.workspaceId);
+  if (!ws) return;
+  const count = currentTabs().filter((tab) => !tab.closed).length;
+  removeDialog.dataset.workspaceId = ws.id;
+  $('remove-workspace-detail').textContent = count
+    ? `Remove “${ws.name}” and close its ${count} ${count === 1 ? 'tab' : 'tabs'}? This cannot be undone.`
+    : `Remove “${ws.name}”? This cannot be undone.`;
+  $('remove-workspace-error').hidden = true;
+  removeDialog.showModal();
+  schedule();
+};
+$('cancel-remove-workspace').onclick = () => removeDialog.close();
+removeDialog.addEventListener('close', schedule);
+$('remove-workspace-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const result = await action('remove-workspace', removeDialog.dataset.workspaceId);
+  if (result.ok) removeDialog.close();
+  else {
+    $('remove-workspace-error').textContent = result.error;
+    $('remove-workspace-error').hidden = false;
   }
 });
 async function openAddress(url, create) {

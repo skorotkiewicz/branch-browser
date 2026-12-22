@@ -10,7 +10,7 @@
 <body>
   <header class="top">
     <div class="brand"><div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17V7m0 7c0-5 5-6 10-6m-10 6c2 0 4 2 7 3"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="15" cy="18" r="2"/></svg></div><div><strong>Branch</strong><small>CANVAS BROWSER</small></div></div>
-    <nav id="spaces" aria-label="Workspaces"><div id="space-list"></div><button id="new-workspace" type="button" title="New workspace" aria-label="New workspace">+</button></nav>
+    <nav id="spaces" aria-label="Workspaces"><div id="space-list"></div><button id="new-workspace" type="button" title="New workspace" aria-label="New workspace">+</button><button id="remove-workspace" type="button" title="Remove current workspace" aria-label="Remove current workspace" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.5 9h6l.5-9M7 6.5v4m2-4v4"/></svg></button></nav>
     <div class="top-end"><span class="top-dot"></span> Branch v0.1</div>
   </header>
   <div class="browser-bar">
@@ -50,7 +50,7 @@
     <div class="zoom-controls" aria-label="Canvas zoom"><button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button><button id="zoom-level" type="button" title="Reset zoom">100%</button><button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button><button id="fit" type="button" title="Fit tabs to canvas">Fit</button></div>
     <div class="footer-end">LIVE TABS <span aria-hidden="true">✦</span></div>
   </footer>
-  <dialog id="workspace-dialog" aria-labelledby="workspace-heading">
+  <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
     <form id="workspace-form">
       <h2 id="workspace-heading">New workspace</h2>
       <p>Give this space a name. It starts with no tabs.</p>
@@ -58,6 +58,14 @@
       <input id="workspace-name" type="text" placeholder="e.g. Weekend reading" maxlength="32" autocomplete="off" required autofocus>
       <p id="workspace-error" role="alert" hidden></p>
       <div class="dialog-actions"><button id="cancel-workspace" type="button">Cancel</button><button id="create-workspace" type="submit">Create workspace</button></div>
+    </form>
+  </dialog>
+  <dialog id="remove-workspace-dialog" class="workspace-dialog" aria-labelledby="remove-workspace-heading" aria-describedby="remove-workspace-detail">
+    <form id="remove-workspace-form">
+      <h2 id="remove-workspace-heading">Remove workspace?</h2>
+      <p id="remove-workspace-detail"></p>
+      <p id="remove-workspace-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="cancel-remove-workspace" type="button" autofocus>Cancel</button><button id="confirm-remove-workspace" type="submit">Remove workspace</button></div>
     </form>
   </dialog>
   <script type="module" src="app.js"></script>
