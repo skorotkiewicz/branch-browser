@@ -60,6 +60,7 @@ main { min-height: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr);
 .tab-icon[aria-pressed=true] { background: var(--space-title); box-shadow: inset 0 0 0 1px var(--space-border); }
 .new-tab { flex: none; background: #ddeee5; color: #346b54; font-size: 23px; line-height: 1; }
 #board { position: relative; overflow: hidden; isolation: isolate; touch-action: none; cursor: grab; background-color: var(--space-ground); background-image: radial-gradient(circle, color-mix(in srgb, var(--space-ink) 28%, transparent) 1px, transparent 1.3px), linear-gradient(140deg, #ffffff60, transparent 55%, color-mix(in srgb, var(--space-dot) 10%, transparent)); background-size: 20px 20px, 100% 100%; }
+.drop-preview { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; border: 2px dashed var(--space-ink); border-radius: 10px; background: color-mix(in srgb, var(--space-title) 65%, transparent); color: var(--space-ink); padding: 6px 10px; font-size: 12px; font-weight: 650; }
 #board.dragging { cursor: grabbing; }
 #board.resizing { cursor: nwse-resize; }
 #edges, #cards { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

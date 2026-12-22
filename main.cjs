@@ -1,7 +1,7 @@
 const { app, BrowserWindow, View, WebContentsView, Menu, ipcMain, session } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { resizeTab } = require('./src/geometry.mjs');
+const { resizeTab, DEFAULT_TAB_SIZE } = require('./src/geometry.mjs');
 const { urlFor, validCamera, defaultCamera, MAX_NAME, encodeSession, readSession, writeSession } = require('./session.cjs');
 
 const { isWorkspaceTheme } = require('./src/workspace-themes.mjs');
@@ -20,7 +20,7 @@ let workspaceId = 'research';
 const shellPreferences = { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
 const frames = new Map();
 const spareFrames = [];
-let browser, viewport, browsing;
+let browser, viewport, browsing, pageDrag;
 let serial = 0;
 
 let sessionFile, pendingSession, savingEnabled = false, saveTimer, sessionRestored = false;
@@ -150,8 +150,8 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
     url, title: new URL(url).hostname, favicon: '', closed: false, loading: true, error: '', back: false, forward: false,
     x: position?.x ?? (opener ? opener.x + opener.width + 116 : 74 + siblings.length * 38),
     y: position?.y ?? (opener ? opener.y - 76 + siblings.length * 520 : 144 + siblings.length * 48),
-    width: position?.width ?? 560,
-    height: position?.height ?? 438,
+    width: position?.width ?? DEFAULT_TAB_SIZE.width,
+    height: position?.height ?? DEFAULT_TAB_SIZE.height,
     view: null,
   };
   tabs.set(tab.id, tab);
@@ -162,11 +162,14 @@ function openTab(url, { opener, activate = true, position, space = opener?.works
 }
 
 function attachPage(tab) {
-  tab.view = new WebContentsView({ webPreferences: { session: browsing, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  tab.view = new WebContentsView({ webPreferences: { session: browsing, preload: path.join(__dirname, 'page-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   tab.view.setVisible(false);
   tab.view.setBackgroundColor('#ffffff');
   viewport.addChildView(tab.view, 0);
   const wc = tab.view.webContents;
+  wc.ipc.on('branch:drag-start', (event, token) => {
+    if (event.senderFrame === wc.mainFrame && !tab.closed) pageDrag = { token, id: tab.id };
+  });
   wc.on('before-mouse-event', (_event, input) => { if (input.type === 'mouseDown') select(tab); });
   wc.on('will-navigate', (event, url) => { if (!urlFor(url)) event.preventDefault(); });
   wc.on('will-redirect', (event, url) => { if (!urlFor(url)) event.preventDefault(); });
@@ -224,6 +227,15 @@ ipcMain.handle('branch:action', (event, action) => {
   const tab = tabs.get(action.id);
   const live = tab && !tab.closed && tab.workspaceId === workspaceId;
   switch (action.type) {
+    case 'drop': {
+      const { x, y } = action;
+      const url = urlFor(action.url);
+      if (!url || action.workspaceId !== workspaceId || ![x, y].every((n) => Number.isFinite(n) && Math.abs(n) < 1e6)) return { ok: false };
+      const source = pageDrag && pageDrag.token === action.token ? tabs.get(pageDrag.id) : null;
+      pageDrag = null;
+      const opener = source && !source.closed && source.workspaceId === workspaceId ? source : null;
+      return { ok: true, id: openTab(url, { opener, position: { x, y } }).id };
+    }
     case 'open': case 'navigate': {
       const url = urlFor(action.url, true);
       if (!url) return { ok: false, error: 'Enter a valid website address (HTTP or HTTPS).' };

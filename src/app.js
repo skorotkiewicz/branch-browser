@@ -1,5 +1,5 @@
 import { make, button, iconFor, createCard, renderCard, bindCanvasInput } from './card.js';
-import { HEADER, RESIZE_GRIP, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
+import { HEADER, RESIZE_GRIP, DEFAULT_TAB_SIZE, dropPosition, clamp, resizeTab, screenBox, zoomAt, edgePath, fitCamera } from './geometry.mjs';
 import { workspaceThemes } from './workspace-themes.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +23,44 @@ function changeCamera(next) {
   schedule();
 }
 const action = (type, id, fields) => api.action({ type, id, ...fields });
+const dropPreview = make('div', 'drop-preview', 'Drop to open tab');
+dropPreview.hidden = true;
+board.append(dropPreview);
+function dropTarget(event) {
+  if (focusMode || gesture || workspaceDialog.open || removeDialog.open || event.target.closest('.card, button')) return null;
+  if (!event.dataTransfer.types.some((type) => type === 'text/uri-list' || type === 'text/plain')) return null;
+  const rect = board.getBoundingClientRect();
+  return dropPosition(event.clientX - rect.x, event.clientY - rect.y, rect, camera());
+}
+board.addEventListener('dragover', (event) => {
+  const position = dropTarget(event);
+  dropPreview.hidden = !position;
+  if (!position) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+  const box = screenBox({ ...position, ...DEFAULT_TAB_SIZE }, camera());
+  dropPreview.style.transform = `translate(${box.x}px, ${box.y}px)`;
+  dropPreview.style.width = `${box.width}px`;
+  dropPreview.style.height = `${box.height}px`;
+});
+board.addEventListener('dragleave', (event) => {
+  if (!board.contains(event.relatedTarget)) dropPreview.hidden = true;
+});
+board.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  dropPreview.hidden = true;
+  const position = dropTarget(event);
+  if (!position) return;
+  const data = event.dataTransfer;
+  const uri = data.getData('text/uri-list').split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('#'));
+  const url = uri || data.getData('text/plain').trim();
+  const token = data.getData('application/x-branch-drag');
+  const result = await action('drop', undefined, { ...position, url, token, workspaceId: state.workspaceId });
+  if (!result.ok) return;
+  draft = false; addressError = ''; address.blur();
+  updateToolbar();
+});
+
 function locate(tab, always = true) {
   if (!tab || focusMode) return;
   const c = camera(), box = screenBox(tab, c);

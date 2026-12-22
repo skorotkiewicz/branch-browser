@@ -1,3 +1,4 @@
+export const DEFAULT_TAB_SIZE = { width: 560, height: 438 };
 export const HEADER = 28;
 export const RESIZE_GRIP = 16;
 export const TAB_SIZE_LIMITS = { minWidth: 260, minHeight: 180, maxWidth: 2400, maxHeight: 1800 };
@@ -17,6 +18,15 @@ export const screenBox = (tab, camera) => ({
   width: Math.round(tab.width * camera.zoom),
   height: HEADER + Math.round(tab.height * camera.zoom) + (tab.closed ? 0 : RESIZE_GRIP),
 });
+// Anchor the new title bar at the drop point. Keep enough of it on the board
+// to grab again, even near the bottom-right corner at high zoom.
+export function dropPosition(x, y, board, camera) {
+  return {
+    x: (clamp(x, 0, board.width - 120) - camera.x) / camera.zoom,
+    y: (clamp(y - HEADER / 2, 0, board.height - HEADER - 32) - camera.y) / camera.zoom,
+  };
+}
+
 export const zoomAt = (camera, zoom, x, y) => ({
   x: x - (x - camera.x) * zoom / camera.zoom,
   y: y - (y - camera.y) * zoom / camera.zoom,
