@@ -32,6 +32,31 @@ module.exports = async ({ browser, tabs, snapshot, viewport, frames, sessionFile
     assert.equal(await shell('document.querySelector("#status").textContent'), '0 tabs');
     assert.equal(await shell('document.querySelector("#tab-icons").children.length'), 0);
     const address = `http://127.0.0.1:${server.address().port}/`;
+    const drop = (items) => shell(`(() => {
+      const board = document.querySelector('#board'), rect = board.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      for (const [type, value] of Object.entries(${JSON.stringify(items)})) dataTransfer.setData(type, value);
+      const dispatch = (type) => board.dispatchEvent(new DragEvent(type, {
+        dataTransfer, clientX: rect.x + 123, clientY: rect.y + 104, cancelable: true, bubbles: true,
+      }));
+      dispatch('dragover');
+      const preview = document.querySelector('.drop-preview');
+      const shown = !preview.hidden;
+      dispatch('drop');
+      return shown && preview.hidden;
+    })()`);
+    await drop({ 'text/plain': 'javascript:alert(1)' });
+    await drop({ 'text/uri-list': 'file:///local-only' });
+    assert.equal((await shell('window.branch.state()')).tabs.length, 0);
+    for (const items of [{ 'text/plain': address }, { 'text/uri-list': `# link\r\n${address}`, 'text/plain': 'Link title' }]) {
+      assert.ok(await drop(items), 'the preview is visible only during the drag');
+      await waitFor(() => tabs.size === 1 && [...tabs.values()][0].title === 'Source', 'a dropped URL opens');
+      const [dropped] = tabs.values();
+      assert.equal(dropped.openerId, null);
+      assert.equal(dropped.x, 123);
+      assert.equal(dropped.y, 90);
+      await shell(`window.branch.action({ type: 'close', id: '${dropped.id}' })`);
+    }
     await shell(`document.querySelector('#new-tab').click(); document.querySelector('#address').value = ${JSON.stringify(address)}; document.querySelector('#location').requestSubmit();`);
     await waitFor(() => tabs.size === 1 && [...tabs.values()][0].title === 'Source', 'a real page loads from the address bar');
     const [source] = tabs.values();

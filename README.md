@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-Branch starts with zero tabs. Press **+** and enter a website address. Right-click a link and choose **Open link in new tab** to create a connected tab on the canvas. Drag a tab by its title to move it, or drag its bottom-right grip to resize the live page. Drag the blank canvas to pan, or use **Fit** to see all tabs in the current workspace.
+Branch starts with zero tabs. Press **+** and enter a website address. Drag a link, web image, or selected web URL from a page onto blank canvas to open a connected tab where you drop it. Linked images open their destination. Dropping an HTTP or HTTPS URL from another app creates an independent tab. You can also right-click a link and choose **Open link in new tab**. Drag a tab by its title to move it, or drag its bottom-right grip to resize the live page. Drag the blank canvas to pan, or use **Fit** to see all tabs in the current workspace.
 
 Branch saves the current session locally. On a later launch, click **Restore Last Session** to reopen your tabs with their sizes, positions, opener arrows, and workspace views. Startup stays empty; opening a new tab or creating a workspace instead starts a new session. Page scroll and back/forward history aren't restored.
 

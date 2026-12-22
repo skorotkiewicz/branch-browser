@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HEADER, RESIZE_GRIP, TAB_SIZE_LIMITS, edgePath, fitCamera, resizeTab, screenBox, zoomAt } from '../src/geometry.mjs';
+import { HEADER, RESIZE_GRIP, dropPosition, TAB_SIZE_LIMITS, edgePath, fitCamera, resizeTab, screenBox, zoomAt } from '../src/geometry.mjs';
 
 const source = { x: 10, y: 20, width: 420, height: 300 };
 const child = { x: 510, y: 20, width: 420, height: 300 };
@@ -39,4 +39,15 @@ test('fit keeps two nearby tabs inside the board', () => {
 test('resize converts pointer movement to canvas units and clamps viewport size', () => {
   assert.deepEqual(resizeTab(source, 40, -20, .5), { width: 500, height: 260 });
   assert.deepEqual(resizeTab(source, -500, 3000, 1), { width: TAB_SIZE_LIMITS.minWidth, height: TAB_SIZE_LIMITS.maxHeight });
+});
+
+test('canvas drops put the title at the cursor after zoom and pan and keep it reachable', () => {
+  const camera = { x: -210, y: 33, zoom: 0.65 };
+  const board = { width: 900, height: 600 };
+  const boxAt = (x, y) => screenBox({ ...source, ...dropPosition(x, y, board, camera) }, camera);
+  const box = boxAt(458, 212);
+  assert.equal(box.x, 458);
+  assert.equal(box.y + HEADER / 2, 212);
+  const corner = boxAt(899, 599);
+  assert.ok(corner.x <= board.width - 120 && corner.y + HEADER <= board.height);
 });
