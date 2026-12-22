@@ -53,6 +53,14 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) =>
       assert.equal(card.height, page.height + 46);
     }
     await checkTop(child);
+    // A title update must not turn a live header into a non-interactive closed marker.
+    for (const title of ['Loading child', 'Child']) {
+      await child.view.webContents.executeJavaScript(`document.title = ${JSON.stringify(title)}`);
+      await waitFor(() => child.title === title, 'the title updates');
+      await checkTop(child);
+      assert.equal(await frame.executeJavaScript('document.elementFromPoint(45, 10).closest("[data-drag]")?.dataset.drag'), child.id);
+    }
+    const sourceBeforeDrag = source.view.getBounds();
     // Drag the selected title over the source page, as opposed to dragging the shell behind it.
     const handle = { x: 45, y: 10 };
     const before = child.view.getBounds();
@@ -66,6 +74,7 @@ module.exports = async ({ browser, tabs, snapshot, viewport, selectedFrame }) =>
     frame.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...moved });
     await waitFor(() => child.view.getBounds().x === before.x - 200 && child.y === before.y - 29 + 160, 'dragging moves the native child view');
     await checkTop(child);
+    assert.deepEqual(source.view.getBounds(), sourceBeforeDrag, 'moving the child must leave its opener in place');
     const overlap = selectedFrame.getBounds(), background = source.view.getBounds();
     assert.ok(overlap.x < background.x + background.width && overlap.y > background.y && overlap.y < background.y + background.height);
     await shell(`window.branch.action({ type: 'select', id: '${source.id}' })`);

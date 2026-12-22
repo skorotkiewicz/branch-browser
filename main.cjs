@@ -41,7 +41,13 @@ function snapshot() {
 }
 
 function publish() {
-  if (browser && !browser.isDestroyed() && !browser.webContents.isDestroyed()) browser.webContents.send('branch:state', snapshot());
+  if (!browser || browser.isDestroyed() || browser.webContents.isDestroyed()) return;
+  browser.webContents.send('branch:state', snapshot());
+  const active = tabs.get(workspace().activeId);
+  if (active && !selectedFrame.webContents.isDestroyed()) {
+    const { id, title, favicon, openerUrl, loading, error } = active;
+    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, rose: workspace().color === 'rose' });
+  }
 }
 
 function select(tab) {
@@ -234,11 +240,7 @@ ipcMain.on('branch:layout', (event, layout) => {
   // frame above the other pages, with the selected live page directly on top.
   const active = tabs.get(workspace().activeId);
   const bounds = active && layout.selected?.id === active.id && intRect(layout.selected.bounds);
-  if (bounds) {
-    selectedFrame.setBounds(bounds);
-    const { id, title, favicon, openerUrl, loading, error } = active;
-    selectedFrame.webContents.send('branch:state', { id, title, favicon, openerUrl, loading, error, rose: workspace().color === 'rose' });
-  }
+  if (bounds) selectedFrame.setBounds(bounds);
   selectedFrame.setVisible(!!bounds);
   if (active && viewport.children.at(-1) !== active.view) {
     viewport.addChildView(selectedFrame);
@@ -252,27 +254,25 @@ async function start() {
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);
   browsing.on('will-download', (event) => event.preventDefault());
+  const shellPreferences = { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false };
   browser = new BrowserWindow({
     width: 1400, height: 900, minWidth: 700, minHeight: 500, show: false, title: 'Branch — Canvas browser', backgroundColor: '#e5f3ed',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: shellPreferences,
   });
   // The container clips native pages independently of the HTML UI around the board.
   viewport = new View();
   viewport.setBackgroundColor('#00000000');
   viewport.setBorderRadius(1);
   browser.contentView.addChildView(viewport);
-  selectedFrame = new WebContentsView({ webPreferences: {
-    preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
-  } });
+  selectedFrame = new WebContentsView({ webPreferences: shellPreferences });
   selectedFrame.setVisible(false);
   selectedFrame.setBorderRadius(9);
   viewport.addChildView(selectedFrame);
-  selectedFrame.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  selectedFrame.webContents.on('will-navigate', (event) => event.preventDefault());
-  registerShortcuts(selectedFrame.webContents);
-  browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  browser.webContents.on('will-navigate', (event) => event.preventDefault());
-  registerShortcuts(browser.webContents);
+  for (const wc of [browser.webContents, selectedFrame.webContents]) {
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', (event) => event.preventDefault());
+    registerShortcuts(wc);
+  }
   browser.on('closed', () => {
     if (!selectedFrame.webContents.isDestroyed()) selectedFrame.webContents.close();
     for (const tab of tabs.values()) if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();

@@ -164,7 +164,7 @@ function handleInput(input) {
     schedule();
     return;
   }
-  if (type !== 'start') return;
+  if (type !== 'start' || (id && !tab)) return;
   const c = camera();
   const kind = tab ? input.resize ? 'resize' : 'card' : 'pan';
   gesture = { kind, id,

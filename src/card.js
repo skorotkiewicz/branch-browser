@@ -43,7 +43,7 @@ export function createCard(id, input) {
 }
 
 export function renderCard(node, tab) {
-  node.root.classList.toggle('closed', tab.closed);
+  node.root.classList.toggle('closed', Boolean(tab.closed));
   node.title.textContent = tab.title;
   node.title.title = tab.openerUrl ? `${tab.title}\nOpened from ${tab.openerUrl}` : tab.title;
   node.close.hidden = node.grip.hidden = tab.closed;
@@ -61,6 +61,7 @@ export function bindCanvasInput(surface, input) {
     const grip = event.target.closest('[data-resize]');
     if (event.button !== 0 || (event.target.closest('button') && !grip) || drag) return;
     const id = grip?.dataset.resize ?? event.target.closest('[data-drag]')?.dataset.drag;
+    if (!id && event.target.id !== 'board') return;
     const screen = event.screenX !== 0 || event.screenY !== 0;
     drag = { pointer: event.pointerId, screen, x: screen ? event.screenX : event.clientX, y: screen ? event.screenY : event.clientY };
     surface.setPointerCapture(event.pointerId);
